@@ -8,6 +8,7 @@ import 'package:invtec/features/auth/presentation/auth_controller.dart';
 import 'package:invtec/features/notificacoes/data/app_notification_repository_supabase.dart';
 import 'package:invtec/features/notificacoes/domain/app_notification.dart';
 import 'package:invtec/features/notificacoes/presentation/notificacoes_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/fake_auth_repository.dart';
 import 'fake_app_notification_repository.dart';
@@ -51,6 +52,15 @@ AppNotification _notificacao({
 }
 
 void main() {
+  // `NotificacoesController.build` agora também lê a notificação LOCAL de
+  // atualização (`AppUpdateNotificationLocalStore`, `shared_preferences`)
+  // para QUALQUER perfil — mock em memória, nunca o canal de plataforma
+  // real (este é um arquivo de `test()` puro, sem `TestWidgetsFlutterBinding`
+  // inicializado; mesma convenção de `sidebar_collapse_test.dart`).
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   group('NotificacoesController', () {
     test('usuário não-ADMIN resolve para estado vazio, sem observar mudanças', () async {
       final fakeAuth = FakeAuthRepository(

@@ -47,6 +47,7 @@ Future<void> _pumpDetailPage(
   WidgetTester tester, {
   required PatrimonioDetalhe detalhe,
   ProfilePerfil perfil = ProfilePerfil.admin,
+  Set<String>? permissoesExtras,
   List<MovimentacaoHistoricoItem> historico = const [],
   List<TombamentoHistoricoItem> historicoTombamentos = const [],
   Object? erroHistoricoTombamentos,
@@ -61,7 +62,11 @@ Future<void> _pumpDetailPage(
     ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(fakeAuth),
-        permissionsRepositoryProvider.overrideWithValue(FakePermissionsRepository.paraPerfil(perfil)),
+        permissionsRepositoryProvider.overrideWithValue(
+          permissoesExtras == null
+              ? FakePermissionsRepository.paraPerfil(perfil)
+              : FakePermissionsRepository(chaves: permissoesExtras),
+        ),
         patrimonioRepositoryProvider.overrideWithValue(
           FakePatrimonioRepository(
             itens: [detalhe],
@@ -125,6 +130,13 @@ Future<void> _pumpDetailPageComRouter(
             ),
           ),
         ),
+      ),
+      GoRoute(
+        path: '/patrimonios/ajuste-direto',
+        builder: (context, state) {
+          final extra = state.extra as PatrimonioDetalhe?;
+          return Text('AJUSTE_DIRETO:${extra?.patrimonio.id}');
+        },
       ),
       GoRoute(
         path: '/patrimonios/:id',
@@ -401,6 +413,88 @@ void main() {
     await _pumpDetailPage(tester, detalhe: detalhe, perfil: ProfilePerfil.consulta);
 
     expect(find.widgetWithText(FilledButton, 'Editar'), findsNothing);
+  });
+
+  group('ajuste direto de patrimônio (ADMIN-only)', () {
+    PatrimonioDetalhe detalhe() => PatrimonioDetalhe(
+      patrimonio: Patrimonio(
+        id: '1',
+        numeroPatrimonio: '999',
+        tipoId: 'tipo-1',
+        status: PatrimonioStatus.emUso,
+        setorAtualId: 'setor-1',
+        dataCadastro: DateTime.now(),
+        atualizadoEm: DateTime.now(),
+      ),
+      tipoNome: 'Notebook',
+      setorNome: 'GETEC',
+    );
+
+    testWidgets('ADMIN vê o botão "Ajustar gerência/localização"', (tester) async {
+      await _pumpDetailPage(tester, detalhe: detalhe(), perfil: ProfilePerfil.admin);
+
+      expect(
+        find.byKey(const Key('patrimonio-detalhe-ajustar-direto')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'GESTOR/OPERADOR/CONSULTA nunca veem o botão (patrimonio.ajuste_direto '
+      'é ADMIN-only)',
+      (tester) async {
+        for (final perfil in [
+          ProfilePerfil.gestor,
+          ProfilePerfil.operador,
+          ProfilePerfil.consulta,
+        ]) {
+          await _pumpDetailPage(tester, detalhe: detalhe(), perfil: perfil);
+
+          expect(
+            find.byKey(const Key('patrimonio-detalhe-ajustar-direto')),
+            findsNothing,
+            reason: 'perfil $perfil nunca deveria ver o botão',
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'GESTOR com patrimonio.ajuste_direto concedida via override individual: '
+      'AINDA não vê o botão (dupla trava: só ADMIN, mesmo com a permissão '
+      'granular concedida)',
+      (tester) async {
+        await _pumpDetailPage(
+          tester,
+          detalhe: detalhe(),
+          perfil: ProfilePerfil.gestor,
+          permissoesExtras: {'patrimonio.ajuste_direto'},
+        );
+
+        expect(
+          find.byKey(const Key('patrimonio-detalhe-ajustar-direto')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'tocar no botão navega para a tela de ajuste direto com o patrimônio '
+      'já pré-carregado (sem buscar de novo)',
+      (tester) async {
+        await _pumpDetailPageComRouter(
+          tester,
+          detalhe: detalhe(),
+          comPilha: false,
+          perfil: ProfilePerfil.admin,
+        );
+
+        await tester.tap(find.byKey(const Key('patrimonio-detalhe-ajustar-direto')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('AJUSTE_DIRETO:1'), findsOneWidget);
+      },
+    );
   });
 
   testWidgets('campo Gerência mostra a sigla, com o nome completo no tooltip', (

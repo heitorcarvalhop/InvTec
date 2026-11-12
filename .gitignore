@@ -83,3 +83,12 @@ supabase/
 /certs/
 *.pfx
 *.cer
+
+# Keystore de assinatura Android (release) — a chave privada (.jks/.keystore)
+# e as credenciais em key.properties NUNCA podem ser versionadas (perder ou
+# vazar compromete a capacidade de publicar atualizações da mesma identidade
+# de app para sempre).
+android/key.properties
+android/app/upload-keystore.jks
+*.jks
+*.keystore

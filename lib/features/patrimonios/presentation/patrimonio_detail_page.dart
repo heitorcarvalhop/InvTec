@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/routing/back_navigation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/page_header.dart';
+import '../../auth/domain/profile.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../auth/presentation/current_permissions_controller.dart';
 import '../../movimentacoes/presentation/movimentacao_historico_providers.dart';
+import '../../movimentacoes/presentation/widgets/patrimonio_historico_unificado_timeline.dart';
 import '../domain/patrimonio_detalhe.dart';
 import 'patrimonio_detalhe_providers.dart';
 import 'widgets/patrimonio_edit_dialog.dart';
-import 'widgets/patrimonio_historico_timeline.dart';
 import 'widgets/patrimonio_status_chip.dart';
 import 'widgets/patrimonio_tombamento_historico_timeline.dart';
 
@@ -73,7 +76,8 @@ class PatrimonioDetailPage extends ConsumerWidget {
               error: (error, stackTrace) => Center(
                 child: EmptyState(
                   icon: Icons.error_outline,
-                  message: 'Não foi possível carregar o patrimônio. Tente novamente.',
+                  message:
+                      'Não foi possível carregar o patrimônio. Tente novamente.',
                   actionLabel: 'Tentar novamente',
                   onAction: () => ref.invalidate(patrimonioDetalheProvider(id)),
                 ),
@@ -98,6 +102,16 @@ class _Detalhe extends ConsumerWidget {
     // Migrado de perfil-direto para permissão efetiva (seção 19 do pedido
     // de Etapa 5) — só gate do botão "Editar" nesta tela.
     final canManage = ref.hasPermission('patrimonio.edit');
+    // ADMIN-only — "Ajuste direto de patrimônio" (gerência/localização,
+    // efeito imediato, sem fluxo de movimentação/SEI). Dupla trava: perfil
+    // ADMIN E a permissão granular `patrimonio.ajuste_direto` — um
+    // GESTOR/CONSULTA com a permissão concedida por override individual
+    // continua sem ver este botão. Primeira camada de UX só: a autorização
+    // real é sempre revalidada no servidor pela RPC.
+    final perfil = ref.watch(authControllerProvider).value?.profile?.perfil;
+    final canAjustarDireto =
+        perfil == ProfilePerfil.admin &&
+        ref.hasPermission('patrimonio.ajuste_direto');
 
     final cabecalho = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -116,15 +130,32 @@ class _Detalhe extends ConsumerWidget {
       ],
     );
 
+    final acoes = <Widget>[
+      if (canManage)
+        FilledButton.icon(
+          onPressed: onEditar,
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Editar'),
+        ),
+      if (canAjustarDireto)
+        OutlinedButton.icon(
+          key: const Key('patrimonio-detalhe-ajustar-direto'),
+          onPressed: () =>
+              context.push('/patrimonios/ajuste-direto', extra: detalhe),
+          icon: const Icon(Icons.swap_horiz),
+          label: const Text('Ajustar gerência/localização'),
+        ),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (!canManage)
+        if (acoes.isEmpty)
           cabecalho
         else
-          // Mesmo padrão do `InvTecPageHeader`: título e ação lado a lado
-          // quando cabem, empilhados (botão abaixo) em telas estreitas —
-          // o botão "Editar" nunca fica solto longe do que ele edita.
+          // Mesmo padrão do `InvTecPageHeader`: título e ações lado a lado
+          // quando cabem, empilhados (botões abaixo) em telas estreitas —
+          // nenhum botão desta tela fica solto longe do que ele altera.
           SizedBox(
             width: double.infinity,
             child: Wrap(
@@ -133,10 +164,10 @@ class _Detalhe extends ConsumerWidget {
               runSpacing: AppSpacing.md,
               children: [
                 cabecalho,
-                FilledButton.icon(
-                  onPressed: onEditar,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Editar'),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: acoes,
                 ),
               ],
             ),
@@ -150,10 +181,16 @@ class _Detalhe extends ConsumerWidget {
               title: 'Identificação',
               icon: Icons.badge_outlined,
               fields: [
-                _DetailField(label: 'Número patrimonial', value: patrimonio.numeroPatrimonio ?? '—'),
+                _DetailField(
+                  label: 'Número patrimonial',
+                  value: patrimonio.numeroPatrimonio ?? '—',
+                ),
                 _DetailField(label: 'Marca', value: patrimonio.marca ?? '—'),
                 _DetailField(label: 'Modelo', value: patrimonio.modelo ?? '—'),
-                _DetailField(label: 'Número de série', value: patrimonio.numeroSerie ?? '—'),
+                _DetailField(
+                  label: 'Número de série',
+                  value: patrimonio.numeroSerie ?? '—',
+                ),
               ],
             ),
             _Section(
@@ -165,18 +202,30 @@ class _Detalhe extends ConsumerWidget {
                   // Sigla cadastrada, nome completo por tooltip (fallback
                   // para o nome quando não há sigla).
                   value: detalhe.setorExibidoCompacto,
-                  valueTooltip: detalhe.setorExibidoCompacto == detalhe.setorNome ? null : detalhe.setorNome,
+                  valueTooltip:
+                      detalhe.setorExibidoCompacto == detalhe.setorNome
+                      ? null
+                      : detalhe.setorNome,
                 ),
-                _DetailField(label: 'Localização atual', value: detalhe.localizacaoNome ?? 'Sem localização'),
+                _DetailField(
+                  label: 'Localização atual',
+                  value: detalhe.localizacaoNome ?? 'Sem localização',
+                ),
               ],
             ),
             _Section(
               title: 'Responsabilidade',
               icon: Icons.person_outline,
               fields: [
-                _DetailField(label: 'Responsável atual', value: patrimonio.responsavelAtual ?? '—'),
+                _DetailField(
+                  label: 'Responsável atual',
+                  value: patrimonio.responsavelAtual ?? '—',
+                ),
                 if (detalhe.criadoPorNome != null)
-                  _DetailField(label: 'Criado por', value: detalhe.criadoPorNome!),
+                  _DetailField(
+                    label: 'Criado por',
+                    value: detalhe.criadoPorNome!,
+                  ),
               ],
             ),
             _Section(
@@ -185,9 +234,14 @@ class _Detalhe extends ConsumerWidget {
               fields: [
                 _DetailField(
                   label: 'Data de aquisição',
-                  value: patrimonio.dataAquisicao == null ? '—' : _formatarData(patrimonio.dataAquisicao!),
+                  value: patrimonio.dataAquisicao == null
+                      ? '—'
+                      : _formatarData(patrimonio.dataAquisicao!),
                 ),
-                _DetailField(label: 'Data de cadastro', value: _formatarData(patrimonio.dataCadastro)),
+                _DetailField(
+                  label: 'Data de cadastro',
+                  value: _formatarData(patrimonio.dataCadastro),
+                ),
               ],
             ),
           ],
@@ -201,16 +255,30 @@ class _Detalhe extends ConsumerWidget {
           icon: Icons.notes_outlined,
           fullWidth: true,
           fields: [
-            _DetailField(label: 'Descrição', value: patrimonio.descricao ?? '—', wide: true),
-            _DetailField(label: 'Observação', value: patrimonio.observacao ?? '—', wide: true),
+            _DetailField(
+              label: 'Descrição',
+              value: patrimonio.descricao ?? '—',
+              wide: true,
+            ),
+            _DetailField(
+              label: 'Observação',
+              value: patrimonio.observacao ?? '—',
+              wide: true,
+            ),
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
-        Text('Histórico de movimentações', style: AppTypography.cardTitle(context)),
+        Text(
+          'Histórico de movimentações',
+          style: AppTypography.cardTitle(context),
+        ),
         const SizedBox(height: AppSpacing.sm),
         _HistoricoCard(patrimonioId: patrimonio.id),
         const SizedBox(height: AppSpacing.lg),
-        Text('Histórico de tombamentos', style: AppTypography.cardTitle(context)),
+        Text(
+          'Histórico de tombamentos',
+          style: AppTypography.cardTitle(context),
+        ),
         const SizedBox(height: AppSpacing.sm),
         _HistoricoTombamentoCard(patrimonioId: patrimonio.id),
       ],
@@ -225,7 +293,9 @@ class _HistoricoTombamentoCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final historicoAsync = ref.watch(patrimonioHistoricoTombamentosProvider(patrimonioId));
+    final historicoAsync = ref.watch(
+      patrimonioHistoricoTombamentosProvider(patrimonioId),
+    );
 
     return Card(
       child: Padding(
@@ -235,7 +305,8 @@ class _HistoricoTombamentoCard extends ConsumerWidget {
             if (itens.isEmpty) {
               return const EmptyState(
                 icon: Icons.history_edu_outlined,
-                message: 'Nenhum tombamento anterior registrado para este patrimônio.',
+                message:
+                    'Nenhum tombamento anterior registrado para este patrimônio.',
               );
             }
             return PatrimonioTombamentoHistoricoTimeline(itens: itens);
@@ -246,9 +317,12 @@ class _HistoricoTombamentoCard extends ConsumerWidget {
           ),
           error: (error, stackTrace) => EmptyState(
             icon: Icons.error_outline,
-            message: 'Não foi possível carregar o histórico de tombamentos. Tente novamente.',
+            message:
+                'Não foi possível carregar o histórico de tombamentos. Tente novamente.',
             actionLabel: 'Tentar novamente',
-            onAction: () => ref.invalidate(patrimonioHistoricoTombamentosProvider(patrimonioId)),
+            onAction: () => ref.invalidate(
+              patrimonioHistoricoTombamentosProvider(patrimonioId),
+            ),
           ),
         ),
       ),
@@ -263,7 +337,9 @@ class _HistoricoCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final historicoAsync = ref.watch(patrimonioHistoricoProvider(patrimonioId));
+    final historicoAsync = ref.watch(
+      patrimonioHistoricoUnificadoProvider(patrimonioId),
+    );
 
     return Card(
       child: Padding(
@@ -273,10 +349,11 @@ class _HistoricoCard extends ConsumerWidget {
             if (itens.isEmpty) {
               return const EmptyState(
                 icon: Icons.history_outlined,
-                message: 'Nenhuma movimentação registrada para este patrimônio.',
+                message:
+                    'Nenhuma movimentação registrada para este patrimônio.',
               );
             }
-            return PatrimonioHistoricoTimeline(itens: itens);
+            return PatrimonioHistoricoUnificadoTimeline(eventos: itens);
           },
           loading: () => const Padding(
             padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
@@ -286,7 +363,9 @@ class _HistoricoCard extends ConsumerWidget {
             icon: Icons.error_outline,
             message: 'Não foi possível carregar o histórico. Tente novamente.',
             actionLabel: 'Tentar novamente',
-            onAction: () => ref.invalidate(patrimonioHistoricoProvider(patrimonioId)),
+            onAction: () => ref.invalidate(
+              patrimonioHistoricoUnificadoProvider(patrimonioId),
+            ),
           ),
         ),
       ),
@@ -322,7 +401,11 @@ class _Section extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
@@ -335,7 +418,11 @@ class _Section extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              Wrap(spacing: AppSpacing.lg, runSpacing: AppSpacing.md, children: fields),
+              Wrap(
+                spacing: AppSpacing.lg,
+                runSpacing: AppSpacing.md,
+                children: fields,
+              ),
             ],
           ),
         ),
@@ -345,7 +432,12 @@ class _Section extends StatelessWidget {
 }
 
 class _DetailField extends StatelessWidget {
-  const _DetailField({required this.label, required this.value, this.valueTooltip, this.wide = false});
+  const _DetailField({
+    required this.label,
+    required this.value,
+    this.valueTooltip,
+    this.wide = false,
+  });
 
   final String label;
   final String value;
@@ -365,7 +457,9 @@ class _DetailField extends StatelessWidget {
         children: [
           Text(label, style: AppTypography.auxiliary(context)),
           const SizedBox(height: 2),
-          valueTooltip == null ? valueText : Tooltip(message: valueTooltip, child: valueText),
+          valueTooltip == null
+              ? valueText
+              : Tooltip(message: valueTooltip, child: valueText),
         ],
       ),
     );

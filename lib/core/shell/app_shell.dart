@@ -61,10 +61,22 @@ class AppShell extends ConsumerWidget {
 
     void onLogout() => ref.read(authControllerProvider.notifier).signOut();
 
-    // Sino administrativo: só para ADMIN (etapa não estende notificações a
-    // outros perfis ainda — nunca renderizado, nem "vazio", para
-    // GESTOR/OPERADOR/CONSULTA/PENDING/REJECTED/BLOCKED).
-    final mostrarSinoNotificacoes = profile.perfil == ProfilePerfil.admin;
+    // Sino de notificações: visível para QUALQUER perfil que alcance este
+    // shell — e todo perfil que chega aqui já é ACTIVE (o redirect de
+    // `app_router.dart` nunca deixa PENDING/REJECTED/BLOCKED/
+    // unauthenticated chegarem a uma rota dentro do `ShellRoute`), então
+    // "qualquer perfil ativo" e "incondicional aqui" são a mesma coisa.
+    // Antes disso, o sino só aparecia para ADMIN (achado de QA: isso
+    // deixava a notificação LOCAL de "atualização Android disponível" —
+    // que precisa valer para qualquer perfil, sem gate de permissão,
+    // igual ao botão "Verificar atualizações" em Configurações — invisível
+    // para GESTOR/OPERADOR/CONSULTA). `NotificationBell`/
+    // `NotificacoesController` já tratam bem "nada para mostrar" (sem
+    // badge, painel com estado vazio) — nunca precisaram de uma condição
+    // aqui para isso; a condição dependente de perfil só existia para
+    // restringir visibilidade, não para evitar um estado quebrado, então
+    // removê-la é seguro.
+    const mostrarSinoNotificacoes = true;
 
     if (context.screenSize == ScreenSize.mobile) {
       final nivelSuperior = NavLocation.ehNivelSuperior(currentRoute);

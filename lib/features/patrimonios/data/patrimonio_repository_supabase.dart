@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/domain/ordenacao_direcao.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/utils/postgrest_filter.dart';
+import '../ajuste_direto/domain/ajuste_direto_patrimonio.dart';
+import '../ajuste_direto/domain/ajuste_lote_patrimonio.dart';
 import '../domain/patrimonio.dart';
 import '../domain/patrimonio_cadastro_lote.dart';
 import '../domain/patrimonio_detalhe.dart';
@@ -157,7 +159,9 @@ class PatrimonioRepositorySupabase implements PatrimonioRepository {
     if (chave == null) return const [];
 
     try {
-      final query = _client.from('patrimonios').select(_colunasComRelacionamentos);
+      final query = _client
+          .from('patrimonios')
+          .select(_colunasComRelacionamentos);
       // Zeros à esquerda equivalentes (regra do projeto), mas NUNCA
       // substring: `match` é regex (Postgres `~`), ancorada em `^0*` +
       // fim de string (`$`) — ao contrário de [listar] (ILIKE '%...%',
@@ -174,7 +178,10 @@ class PatrimonioRepositorySupabase implements PatrimonioRepository {
       return rows.map(PatrimonioDetalhe.fromJson).toList();
     } on PostgrestException catch (e) {
       if (e.code == '42501') {
-        throw AcessoInsuficienteException(mapPatrimonioErrorMessage(e), cause: e);
+        throw AcessoInsuficienteException(
+          mapPatrimonioErrorMessage(e),
+          cause: e,
+        );
       }
       throw AppException(mapPatrimonioErrorMessage(e), cause: e);
     }
@@ -406,11 +413,15 @@ class PatrimonioRepositorySupabase implements PatrimonioRepository {
             );
     }
 
-    final resultadoSerie = await _buscarSoPorSerie(termo: termo, filtros: filtros);
+    final resultadoSerie = await _buscarSoPorSerie(
+      termo: termo,
+      filtros: filtros,
+    );
     return PatrimoniosResultado(
       itens: const [],
       total: 0,
-      correspondenciasPorNumeroSerie: resultadoSerie.correspondenciasPorNumeroSerie,
+      correspondenciasPorNumeroSerie:
+          resultadoSerie.correspondenciasPorNumeroSerie,
       correspondenciasPorTombamentoAnterior: anteriores,
     );
   }
@@ -1043,7 +1054,9 @@ class PatrimonioRepositorySupabase implements PatrimonioRepository {
       // ao desduplicar abaixo.
       final rows = await _client
           .from('patrimonio_tombamentos_historico')
-          .select('numero_anterior, origem, sequencia, patrimonios!inner($_colunasComRelacionamentos)')
+          .select(
+            'numero_anterior, origem, sequencia, patrimonios!inner($_colunasComRelacionamentos)',
+          )
           .eq('numero_anterior_normalizado', chave)
           .order('sequencia', ascending: false);
 
@@ -1059,7 +1072,8 @@ class PatrimonioRepositorySupabase implements PatrimonioRepository {
           detalhe.patrimonio.id,
           () => PatrimonioEncontradoPorAnterior(
             patrimonio: detalhe,
-            numeroAnteriorEncontrado: (row['numero_anterior'] as String?) ?? termo,
+            numeroAnteriorEncontrado:
+                (row['numero_anterior'] as String?) ?? termo,
             origem: row['origem'] as String,
           ),
         );
@@ -1076,7 +1090,10 @@ class PatrimonioRepositorySupabase implements PatrimonioRepository {
       // permissão nunca pode ser confundida com "não encontrado" nem com
       // uma falha de rede comum por quem chama (ex.: o leitor de câmera).
       if (e.code == '42501') {
-        throw AcessoInsuficienteException(mapPatrimonioErrorMessage(e), cause: e);
+        throw AcessoInsuficienteException(
+          mapPatrimonioErrorMessage(e),
+          cause: e,
+        );
       }
       throw AppException(mapPatrimonioErrorMessage(e), cause: e);
     }
@@ -1106,6 +1123,83 @@ class PatrimonioRepositorySupabase implements PatrimonioRepository {
       // existir (ex.: ambiente sem a migration 3A.4 aplicada).
       if (e.code == '42P01') return const [];
       throw AppException(mapPatrimonioErrorMessage(e), cause: e);
+    }
+  }
+
+  @override
+  Future<Patrimonio> ajustarPatrimonioAdmin({
+    required String patrimonioId,
+    required String setorDestinoId,
+    String? localizacaoDestinoId,
+    String? observacao,
+  }) async {
+    try {
+      // ÚNICA chamada: `ajustar_patrimonio_admin` grava o novo setor/
+      // localização por UPDATE direto (nunca `registrar_movimentacao` — este
+      // ajuste é deliberadamente SEM o fluxo de movimentação) e a linha de
+      // auditoria em `patrimonio_ajustes_diretos`, tudo na MESMA transação
+      // no servidor. A autorização (`patrimonio.ajuste_direto`, ADMIN-only)
+      // é sempre revalidada ali — o cliente nunca é a autoridade real.
+      final row = await _client.rpc(
+        'ajustar_patrimonio_admin',
+        params: {
+          'p_patrimonio_id': patrimonioId,
+          'p_setor_destino_id': setorDestinoId,
+          'p_localizacao_destino_id': localizacaoDestinoId,
+          'p_observacao': _semEspacosOuNulo(observacao),
+        },
+      );
+      return Patrimonio.fromJson(row as Map<String, dynamic>);
+    } on PostgrestException catch (e) {
+      throw AppException(mapPatrimonioErrorMessage(e), cause: e);
+    }
+  }
+
+  @override
+  Future<List<AjusteDiretoPatrimonio>> buscarAjustesDiretosPorPatrimonio(
+    String patrimonioId,
+  ) async {
+    try {
+      // SELECT direto — a tabela só é ESCRITA pela função SECURITY DEFINER;
+      // esta leitura respeita a RLS já instalada (mesma permissão que lê
+      // `movimentacoes`, nunca ADMIN-only — só a escrita via RPC é).
+      final rows = await _client
+          .from('patrimonio_ajustes_diretos')
+          .select()
+          .eq('patrimonio_id', patrimonioId)
+          .order('realizado_em', ascending: false);
+      return rows.map(AjusteDiretoPatrimonio.fromJson).toList();
+    } on PostgrestException catch (e) {
+      throw AppException(mapPatrimonioErrorMessage(e), cause: e);
+    }
+  }
+
+  @override
+  Future<ResultadoAjusteLote> ajustarPatrimoniosAdminLote({
+    required List<ItemAjusteLote> itens,
+    required bool alterarSetor,
+    String? setorDestinoId,
+    required bool alterarLocalizacao,
+    String? localizacaoDestinoId,
+    String? observacao,
+  }) async {
+    try {
+      final row = await _client.rpc(
+        'ajustar_patrimonios_admin_lote',
+        params: {
+          'p_itens': itens.map((i) => i.toJson()).toList(),
+          'p_alterar_setor': alterarSetor,
+          'p_setor_destino_id': alterarSetor ? setorDestinoId : null,
+          'p_alterar_localizacao': alterarLocalizacao,
+          'p_localizacao_destino_id': alterarLocalizacao
+              ? localizacaoDestinoId
+              : null,
+          'p_observacao': _semEspacosOuNulo(observacao),
+        },
+      );
+      return ResultadoAjusteLote.fromJson(row as Map<String, dynamic>);
+    } on PostgrestException catch (e) {
+      throw AppException(mapAjusteLoteErrorMessage(e), cause: e);
     }
   }
 }

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invtec/core/domain/ordenacao_direcao.dart';
+import 'package:invtec/features/patrimonios/ajuste_direto/domain/ajuste_direto_patrimonio.dart';
+import 'package:invtec/features/patrimonios/ajuste_direto/domain/ajuste_lote_patrimonio.dart';
 import 'package:invtec/features/patrimonios/data/patrimonio_repository_supabase.dart';
 import 'package:invtec/features/patrimonios/domain/patrimonio.dart';
 import 'package:invtec/features/patrimonios/domain/patrimonio_cadastro_lote.dart';
@@ -220,6 +222,38 @@ class _RepositorioComPortoesListar implements PatrimonioRepository {
   Future<List<TombamentoHistoricoItem>> buscarHistoricoTombamentosPorId(
     String patrimonioId,
   ) => _delegado.buscarHistoricoTombamentosPorId(patrimonioId);
+  @override
+  Future<Patrimonio> ajustarPatrimonioAdmin({
+    required String patrimonioId,
+    required String setorDestinoId,
+    String? localizacaoDestinoId,
+    String? observacao,
+  }) => _delegado.ajustarPatrimonioAdmin(
+    patrimonioId: patrimonioId,
+    setorDestinoId: setorDestinoId,
+    localizacaoDestinoId: localizacaoDestinoId,
+    observacao: observacao,
+  );
+  @override
+  Future<List<AjusteDiretoPatrimonio>> buscarAjustesDiretosPorPatrimonio(
+    String patrimonioId,
+  ) => _delegado.buscarAjustesDiretosPorPatrimonio(patrimonioId);
+  @override
+  Future<ResultadoAjusteLote> ajustarPatrimoniosAdminLote({
+    required List<ItemAjusteLote> itens,
+    required bool alterarSetor,
+    String? setorDestinoId,
+    required bool alterarLocalizacao,
+    String? localizacaoDestinoId,
+    String? observacao,
+  }) => _delegado.ajustarPatrimoniosAdminLote(
+    itens: itens,
+    alterarSetor: alterarSetor,
+    setorDestinoId: setorDestinoId,
+    alterarLocalizacao: alterarLocalizacao,
+    localizacaoDestinoId: localizacaoDestinoId,
+    observacao: observacao,
+  );
 }
 
 ProviderContainer _criarContainer(PatrimonioRepository repo) {

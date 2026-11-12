@@ -110,6 +110,21 @@ Future<void> _push(WidgetTester tester, _Env env, String rota) async {
   await tester.pumpAndSettle();
 }
 
+/// Mesma necessidade de patrimonio_scanner_page_test.dart: a moldura central
+/// do scanner (`ScannerMolduraLeitura`) pulsa infinitamente
+/// (`AnimationController.repeat(reverse: true)`) enquanto o orquestrador
+/// está em `ScannerEstadoAguardandoEstabilidade` -- o que nunca deixa
+/// `pumpAndSettle` convergir enquanto a rota `/patrimonios/escanear`
+/// estiver montada (inclusive durante a transição de saída, antes do
+/// widget ser descartado). Usa pumps com duração EXPLÍCITA em vez disso;
+/// nenhum destes testes de navegação depende de nenhuma consulta
+/// assíncrona ao repositório, só da transição de rota terminar.
+Future<void> _settleComScannerMontado(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   group('NavLocation (fonte única)', () {
     test('cada aba corresponde a UMA rota exata', () {
@@ -184,12 +199,14 @@ void main() {
         'scanner pelo dashboard: aba Escanear e voltar ao dashboard',
         (tester) async {
           final env = await _pump(tester, largura: largura);
-          await _push(tester, env, '/patrimonios/escanear');
+          env.router.push('/patrimonios/escanear');
+          await _settleComScannerMontado(tester);
           expect(env.path, '/patrimonios/escanear');
           expect(_abaSelecionada(tester), NavTab.escanear.index);
           expect(env.scanner.startCallCount, 1);
 
-          await _voltarAndroid(tester);
+          await tester.binding.handlePopRoute();
+          await _settleComScannerMontado(tester);
           expect(env.path, '/dashboard');
           expect(_abaSelecionada(tester), NavTab.inicio.index);
           // Câmera liberada ao sair do scanner.
@@ -263,7 +280,7 @@ void main() {
           await tester.tap(
             find.descendant(of: barra, matching: find.text('Escanear')),
           );
-          await tester.pumpAndSettle();
+          await _settleComScannerMontado(tester);
         }
         expect(env.path, '/patrimonios/escanear');
         expect(env.router.canPop(), isFalse);
@@ -272,7 +289,7 @@ void main() {
         tester
             .element(find.byType(InvTecBottomNav))
             .pushUnico('/patrimonios/escanear');
-        await tester.pumpAndSettle();
+        await _settleComScannerMontado(tester);
         expect(env.router.canPop(), isFalse);
       });
 

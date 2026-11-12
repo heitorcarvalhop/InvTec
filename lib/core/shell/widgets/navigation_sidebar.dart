@@ -61,8 +61,9 @@ class _NavigationSidebarState extends State<NavigationSidebar> {
       setState(() => _mostrarRotulos = false);
     } else {
       Future.delayed(NavigationSidebar._duracaoAnimacao, () {
-        if (mounted && !widget.collapsed)
+        if (mounted && !widget.collapsed) {
           setState(() => _mostrarRotulos = true);
+        }
       });
     }
   }

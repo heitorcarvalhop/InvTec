@@ -109,9 +109,11 @@ class _PatrimoniosPageState extends ConsumerState<PatrimoniosPage> {
 
   void _escanearPatrimonio() => context.pushUnico('/patrimonios/escanear');
 
-  void _inventarioRapido() => context.pushUnico('/patrimonios/inventario-rapido');
+  void _inventarioRapido() =>
+      context.pushUnico('/patrimonios/inventario-rapido');
 
-  void _retificarUnidade() => context.pushUnico('/patrimonios/retificar-unidade');
+  void _retificarUnidade() =>
+      context.pushUnico('/patrimonios/retificar-unidade');
 
   void _abrirDetalhe(String id) => context.push('/patrimonios/$id');
 

@@ -1,4 +1,6 @@
 import '../../../core/domain/ordenacao_direcao.dart';
+import '../ajuste_direto/domain/ajuste_direto_patrimonio.dart';
+import '../ajuste_direto/domain/ajuste_lote_patrimonio.dart';
 import '../importacao/domain/comparacao_execucao.dart';
 import '../retificacao/domain/retificacao_execucao.dart';
 import 'patrimonio.dart';
@@ -309,4 +311,46 @@ abstract class PatrimonioRepository {
   Future<ResultadoRetificacaoUnidade> retificarUnidadePatrimonio(
     ItemRetificacaoParaExecutar item,
   );
+
+  /// Ajuste DIRETO (ADMIN) de gerência/localização via
+  /// `ajustar_patrimonio_admin` — efeito IMEDIATO, SEM o fluxo de
+  /// movimentação/transferência/aceite/SEI e SEM justificativa obrigatória
+  /// (diferente de [retificarUnidadePatrimonio]/[aplicarDecisaoComparacao],
+  /// que sempre passam por `registrar_movimentacao`). A única exigência é a
+  /// auditoria automática no servidor (`patrimonio_ajustes_diretos`), nunca
+  /// responsabilidade do cliente. [localizacaoDestinoId] `null` limpa a
+  /// localização atual. Devolve o [Patrimonio] já atualizado.
+  Future<Patrimonio> ajustarPatrimonioAdmin({
+    required String patrimonioId,
+    required String setorDestinoId,
+    String? localizacaoDestinoId,
+    String? observacao,
+  });
+
+  /// Histórico de ajustes DIRETOS de UM patrimônio ([patrimonioId]), lido
+  /// de `patrimonio_ajustes_diretos` (ordenado por `realizado_em` DESC,
+  /// mais recente primeiro — mesma convenção de
+  /// [buscarHistoricoTombamentosPorId]). Usado pela tela de ajuste direto
+  /// em si e, sobretudo, pelo domínio de movimentações/SEI para mesclar
+  /// estes eventos na timeline geral de histórico do patrimônio — a
+  /// assinatura deste método é um contrato entre os dois domínios, nunca
+  /// mude sem necessidade.
+  Future<List<AjusteDiretoPatrimonio>> buscarAjustesDiretosPorPatrimonio(
+    String patrimonioId,
+  );
+
+  /// Ajuste direto EM LOTE (ADMIN) via `ajustar_patrimonios_admin_lote` —
+  /// tudo-ou-nada, só nos [itens] informados, só gerência/localização, sem
+  /// movimentação/aceite/SEI/inventário. [alterarSetor]/[alterarLocalizacao]
+  /// dizem QUAIS campos mudam ([localizacaoDestinoId] `null` com
+  /// [alterarLocalizacao] = "Não informada"). A autorização real (ADMIN +
+  /// `patrimonio.ajuste_direto`) é sempre do servidor.
+  Future<ResultadoAjusteLote> ajustarPatrimoniosAdminLote({
+    required List<ItemAjusteLote> itens,
+    required bool alterarSetor,
+    String? setorDestinoId,
+    required bool alterarLocalizacao,
+    String? localizacaoDestinoId,
+    String? observacao,
+  });
 }

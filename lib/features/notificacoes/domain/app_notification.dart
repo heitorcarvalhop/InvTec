@@ -6,6 +6,15 @@
 abstract final class TipoNotificacao {
   static const String acessoSolicitado = 'ACCESS_REQUEST_CREATED';
   static const String acessoReenviado = 'ACCESS_REQUEST_RESUBMITTED';
+
+  /// Atualização Android disponível — ao contrário dos dois tipos acima,
+  /// NUNCA vira uma linha na tabela `notifications` do Supabase (vazaria um
+  /// aviso Android para usuários Windows, que compartilham a mesma tabela):
+  /// é gerada e persistida 100% localmente no aparelho (ver
+  /// `AppUpdateNotificationLocalStore`, pacote `shared_preferences`) e
+  /// mesclada na central só em memória (ver `NotificacoesController`).
+  /// Visível para QUALQUER perfil autenticado, nunca restrita a ADMIN.
+  static const String atualizacaoDisponivel = 'ANDROID_UPDATE_AVAILABLE';
 }
 
 /// Aviso administrativo — nunca a fonte de verdade de nenhum estado (ver

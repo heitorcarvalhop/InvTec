@@ -24,6 +24,12 @@ class FakePermissionsRepository implements PermissionsRepository {
     // ADMIN E GESTOR (nunca OPERADOR/CONSULTA) — ver migration local
     // 20261022140000_add_retificacao_cadastral_unidade.sql, seção 2.
     'patrimonio.rectify_unit',
+    // ADMIN-only — "Ajuste direto de patrimônio" (gerência/localização,
+    // efeito imediato, sem fluxo de movimentação/SEI). A LEITURA de
+    // `patrimonio_ajustes_diretos` usa `movimentacao.view` (não é
+    // ADMIN-only); só a ESCRITA via `ajustar_patrimonio_admin` exige esta
+    // chave.
+    'patrimonio.ajuste_direto',
     'movimentacao.view',
     'movimentacao.create',
     'setor.view',
@@ -41,12 +47,13 @@ class FakePermissionsRepository implements PermissionsRepository {
       case ProfilePerfil.admin:
         return FakePermissionsRepository(chaves: _todasAsChaves);
       case ProfilePerfil.gestor:
-        // tudo, EXCETO patrimonio.compare_update e patrimonio.import_historico
-        // (sempre foram ADMIN puro).
+        // tudo, EXCETO patrimonio.compare_update, patrimonio.import_historico
+        // e patrimonio.ajuste_direto (sempre foram ADMIN puro).
         return FakePermissionsRepository(
           chaves: _todasAsChaves.difference({
             'patrimonio.compare_update',
             'patrimonio.import_historico',
+            'patrimonio.ajuste_direto',
           }),
         );
       case ProfilePerfil.operador:

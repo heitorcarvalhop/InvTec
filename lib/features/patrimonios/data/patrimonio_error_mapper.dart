@@ -47,3 +47,21 @@ String mapPatrimonioErrorMessage(Object error) {
 
   return 'Erro inesperado. Tente novamente.';
 }
+
+/// Mensagens de `ajustar_patrimonios_admin_lote` (as de validação da RPC já
+/// são em português e seguras para exibir; o resto cai no mapeamento
+/// genérico). Nunca repassa SQLSTATE/stack trace.
+String mapAjusteLoteErrorMessage(PostgrestException error) {
+  if (error.code == '42501') {
+    return 'Você não possui permissão para alterar patrimônios em lote.';
+  }
+  if (error.code == '42883' || error.code == 'PGRST202') {
+    return 'O ajuste em lote ainda não está disponível no servidor. '
+        'Fale com um administrador.';
+  }
+  if (error.code == 'P0001' || error.code == 'P0002') {
+    final mensagem = error.message.trim();
+    if (mensagem.isNotEmpty) return mensagem;
+  }
+  return mapPatrimonioErrorMessage(error);
+}

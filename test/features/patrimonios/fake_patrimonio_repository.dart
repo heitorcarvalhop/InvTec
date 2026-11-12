@@ -1,5 +1,7 @@
 import 'package:invtec/core/domain/ordenacao_direcao.dart';
 import 'package:invtec/core/errors/app_exception.dart';
+import 'package:invtec/features/patrimonios/ajuste_direto/domain/ajuste_direto_patrimonio.dart';
+import 'package:invtec/features/patrimonios/ajuste_direto/domain/ajuste_lote_patrimonio.dart';
 import 'package:invtec/features/patrimonios/domain/patrimonio.dart';
 import 'package:invtec/features/patrimonios/domain/patrimonio_cadastro_lote.dart';
 import 'package:invtec/features/patrimonios/domain/patrimonio_detalhe.dart';
@@ -59,6 +61,9 @@ class FakePatrimonioRepository implements PatrimonioRepository {
     this.operacaoIdsRetificacaoComFalhaDeRedeSemEscrita = const {},
     this.operacaoIdsCadastroLoteComFalhaDeRedeSemEscrita = const {},
     this.operacaoIdsCadastroLoteComRespostaPerdida = const {},
+    this.erroAjustarPatrimonioAdmin,
+    this.ajustesDiretosPorPatrimonioId = const {},
+    this.erroBuscarAjustesDiretos,
   }) : _itens = [...?itens];
 
   final List<PatrimonioDetalhe> _itens;
@@ -220,6 +225,49 @@ class FakePatrimonioRepository implements PatrimonioRepository {
   /// Parâmetros da última chamada a [cadastrar] — usado para verificar o
   /// que foi enviado à "RPC" (nunca status).
   Map<String, Object?>? ultimoCadastro;
+
+  /// Quando definido, [ajustarPatrimonioAdmin] lança em vez de gravar —
+  /// simula uma recusa do servidor (ex.: sem a permissão
+  /// `patrimonio.ajuste_direto`, setor/localização inexistentes).
+  final Object? erroAjustarPatrimonioAdmin;
+
+  int ajustarPatrimonioAdminCallCount = 0;
+
+  /// Parâmetros da última chamada a [ajustarPatrimonioAdmin] — usado para
+  /// verificar o que foi enviado à "RPC" (nunca tombamento/descrição/tipo/
+  /// número de série: a função real nem aceita esses parâmetros).
+  Map<String, Object?>? ultimoAjustePatrimonioAdmin;
+
+  /// Uma entrada por chamada EFETIVA a [ajustarPatrimonioAdmin] — usado para
+  /// provar que nenhuma chamada de escrita inesperada ocorreu.
+  final List<AjusteDiretoPatrimonio> ajustesDiretosRegistrados = [];
+
+  /// SÓ PARA TESTE — quando [buscarAjustesDiretosPorPatrimonio] é chamado
+  /// para um id presente aqui, devolve este valor fixo em vez de derivar de
+  /// [ajustesDiretosRegistrados]. Usado pelo domínio de movimentações/SEI
+  /// para simular histórico de ajustes diretos sem precisar chamar
+  /// [ajustarPatrimonioAdmin] antes.
+  final Map<String, List<AjusteDiretoPatrimonio>> ajustesDiretosPorPatrimonioId;
+
+  /// Quando definido, [buscarAjustesDiretosPorPatrimonio] lança em vez de
+  /// consultar — simula falha de leitura (nunca deve derrubar a tela que a
+  /// exibe).
+  final Object? erroBuscarAjustesDiretos;
+
+  int buscarAjustesDiretosPorPatrimonioCallCount = 0;
+
+  /// Quando definido, [ajustarPatrimoniosAdminLote] lança SEM alterar nada
+  /// (tudo-ou-nada, como a RPC real).
+  Object? erroAjustarLote;
+
+  int ajustarLoteCallCount = 0;
+
+  /// Os ids enviados em cada chamada a [ajustarPatrimoniosAdminLote] — prova
+  /// de que só os selecionados foram enviados.
+  final List<List<String>> lotesEnviados = [];
+
+  /// Última chamada completa (flags/destinos), para asserções de semântica.
+  Map<String, Object?>? ultimoAjusteLote;
 
   /// Reproduz, em memória, a MESMA semântica de
   /// [PatrimonioRepositorySupabase] para cada [PatrimonioSearchField] — em
@@ -1298,5 +1346,186 @@ class FakePatrimonioRepository implements PatrimonioRepository {
     final erroConfigurado = erroHistoricoTombamentosPorId;
     if (erroConfigurado != null) throw erroConfigurado;
     return historicoTombamentosPorId[patrimonioId] ?? const [];
+  }
+
+  /// Reproduz `ajustar_patrimonio_admin`: UPDATE direto de setor/
+  /// localização (NUNCA via `copyWith` — mesma proibição de design do
+  /// [Patrimonio] real) + uma linha nova em [ajustesDiretosRegistrados],
+  /// nunca uma movimentação.
+  @override
+  Future<Patrimonio> ajustarPatrimonioAdmin({
+    required String patrimonioId,
+    required String setorDestinoId,
+    String? localizacaoDestinoId,
+    String? observacao,
+  }) async {
+    ajustarPatrimonioAdminCallCount++;
+    ultimoAjustePatrimonioAdmin = {
+      'patrimonioId': patrimonioId,
+      'setorDestinoId': setorDestinoId,
+      'localizacaoDestinoId': localizacaoDestinoId,
+      'observacao': observacao,
+    };
+    if (erroAjustarPatrimonioAdmin != null) throw erroAjustarPatrimonioAdmin!;
+
+    final index = _itens.indexWhere((item) => item.patrimonio.id == patrimonioId);
+    if (index < 0) {
+      throw const AppException('Patrimônio não encontrado.');
+    }
+    final atual = _itens[index];
+
+    final atualizado = Patrimonio(
+      id: atual.patrimonio.id,
+      numeroPatrimonio: atual.patrimonio.numeroPatrimonio,
+      numeroSerie: atual.patrimonio.numeroSerie,
+      tipoId: atual.patrimonio.tipoId,
+      marca: atual.patrimonio.marca,
+      modelo: atual.patrimonio.modelo,
+      descricao: atual.patrimonio.descricao,
+      observacao: atual.patrimonio.observacao,
+      status: atual.patrimonio.status,
+      setorAtualId: setorDestinoId,
+      localizacaoAtualId: localizacaoDestinoId,
+      responsavelAtual: atual.patrimonio.responsavelAtual,
+      dataAquisicao: atual.patrimonio.dataAquisicao,
+      dataCadastro: atual.patrimonio.dataCadastro,
+      criadoPor: atual.patrimonio.criadoPor,
+      atualizadoEm: DateTime.now(),
+    );
+
+    _itens[index] = PatrimonioDetalhe(
+      patrimonio: atualizado,
+      tipoNome: atual.tipoNome,
+      setorNome: atual.setorNome,
+      setorSigla: atual.setorSigla,
+      localizacaoNome: localizacaoDestinoId != null ? atual.localizacaoNome : null,
+      criadoPorNome: atual.criadoPorNome,
+    );
+
+    ajustesDiretosRegistrados.add(
+      AjusteDiretoPatrimonio(
+        patrimonioId: patrimonioId,
+        numeroPatrimonioSnapshot: atual.patrimonio.numeroPatrimonio,
+        realizadoPor: autorId,
+        realizadoEm: DateTime.now(),
+        setorAnteriorId: atual.patrimonio.setorAtualId,
+        setorAnteriorNome: atual.setorNome,
+        setorNovoId: setorDestinoId,
+        setorNovoNome: atual.setorNome,
+        localizacaoAnteriorId: atual.patrimonio.localizacaoAtualId,
+        localizacaoAnteriorNome: atual.localizacaoNome,
+        localizacaoNovoId: localizacaoDestinoId,
+        localizacaoNovoNome: localizacaoDestinoId != null ? atual.localizacaoNome : null,
+        observacao: observacao,
+      ),
+    );
+
+    return atualizado;
+  }
+
+  @override
+  Future<List<AjusteDiretoPatrimonio>> buscarAjustesDiretosPorPatrimonio(
+    String patrimonioId,
+  ) async {
+    buscarAjustesDiretosPorPatrimonioCallCount++;
+    if (erroBuscarAjustesDiretos != null) throw erroBuscarAjustesDiretos!;
+
+    final configurado = ajustesDiretosPorPatrimonioId[patrimonioId];
+    if (configurado != null) return configurado;
+
+    return ajustesDiretosRegistrados.where((a) => a.patrimonioId == patrimonioId).toList()
+      ..sort((a, b) => b.realizadoEm.compareTo(a.realizadoEm));
+  }
+
+  /// Reproduz `ajustar_patrimonios_admin_lote`: tudo-ou-nada (valida ids
+  /// antes de gravar), só nos ids enviados, itens já iguais não contam como
+  /// alterados. Com só a gerência alterada, a localização é limpa (o fake
+  /// não conhece a gerência de cada localização).
+  @override
+  Future<ResultadoAjusteLote> ajustarPatrimoniosAdminLote({
+    required List<ItemAjusteLote> itens,
+    required bool alterarSetor,
+    String? setorDestinoId,
+    required bool alterarLocalizacao,
+    String? localizacaoDestinoId,
+    String? observacao,
+  }) async {
+    ajustarLoteCallCount++;
+    final ids = itens.map((i) => i.patrimonioId).toList();
+    lotesEnviados.add(ids);
+    ultimoAjusteLote = {
+      'ids': ids,
+      'alterarSetor': alterarSetor,
+      'setorDestinoId': setorDestinoId,
+      'alterarLocalizacao': alterarLocalizacao,
+      'localizacaoDestinoId': localizacaoDestinoId,
+      'observacao': observacao,
+    };
+    if (erroAjustarLote != null) throw erroAjustarLote!;
+    if (ids.toSet().length != ids.length) {
+      throw const AppException('O lote contém patrimônios duplicados');
+    }
+    final indices = <int>[];
+    for (final id in ids) {
+      final index = _itens.indexWhere((item) => item.patrimonio.id == id);
+      if (index < 0) {
+        throw const AppException('Um ou mais patrimônios do lote não foram encontrados');
+      }
+      indices.add(index);
+    }
+
+    final aplicados = <ItemAjusteLoteAplicado>[];
+    for (final index in indices) {
+      final atual = _itens[index];
+      final p = atual.patrimonio;
+      final novoSetor = alterarSetor ? setorDestinoId! : p.setorAtualId;
+      final novaLocalizacao = alterarLocalizacao
+          ? localizacaoDestinoId
+          : (alterarSetor && novoSetor != p.setorAtualId ? null : p.localizacaoAtualId);
+      if (novoSetor == p.setorAtualId && novaLocalizacao == p.localizacaoAtualId) {
+        continue;
+      }
+      final atualizado = Patrimonio(
+        id: p.id,
+        numeroPatrimonio: p.numeroPatrimonio,
+        numeroSerie: p.numeroSerie,
+        tipoId: p.tipoId,
+        marca: p.marca,
+        modelo: p.modelo,
+        descricao: p.descricao,
+        observacao: p.observacao,
+        status: p.status,
+        setorAtualId: novoSetor,
+        localizacaoAtualId: novaLocalizacao,
+        responsavelAtual: p.responsavelAtual,
+        dataAquisicao: p.dataAquisicao,
+        dataCadastro: p.dataCadastro,
+        criadoPor: p.criadoPor,
+        atualizadoEm: DateTime.now(),
+      );
+      _itens[index] = PatrimonioDetalhe(
+        patrimonio: atualizado,
+        tipoNome: atual.tipoNome,
+        setorNome: atual.setorNome,
+        setorSigla: atual.setorSigla,
+        localizacaoNome: novaLocalizacao == null ? null : atual.localizacaoNome,
+        criadoPorNome: atual.criadoPorNome,
+      );
+      aplicados.add(
+        ItemAjusteLoteAplicado(
+          patrimonioId: p.id,
+          setorAtualId: novoSetor,
+          localizacaoAtualId: novaLocalizacao,
+          atualizadoEm: atualizado.atualizadoEm,
+        ),
+      );
+    }
+    return ResultadoAjusteLote(
+      total: ids.length,
+      alterados: aplicados.length,
+      ignoradosJaIguais: ids.length - aplicados.length,
+      ids: aplicados.map((a) => a.patrimonioId).toList(),
+      itens: aplicados,
+    );
   }
 }

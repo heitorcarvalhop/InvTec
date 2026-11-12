@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../atualizacao/presentation/app_update_controller.dart';
 import '../../domain/app_notification.dart';
 import '../notificacoes_controller.dart';
 
@@ -217,6 +220,25 @@ class _NotificationTile extends ConsumerWidget {
           notificacao.tipo == TipoNotificacao.acessoReenviado) {
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();
         context.push('/administracao/usuarios/${notificacao.alvoUsuarioId}');
+      }
+
+      // Atualização Android disponível: abre o MESMO fluxo já existente
+      // (`AppUpdateController.verificar` + `AppUpdateDialog`) — nunca um
+      // downloader/instalador próprio. `AppUpdateListener`, montado uma
+      // única vez na raiz do app (`lib/app/app.dart`), é quem de fato abre
+      // o diálogo assim que a fase virar `disponivel`; aqui só disparamos
+      // a MESMA verificação manual que o botão "Verificar atualizações"
+      // de Configurações já dispara (nunca `silencioso: true`: o usuário
+      // tocou de propósito, então merece feedback mesmo se o resultado for
+      // diferente do esperado — ex. "já está na versão mais recente", se a
+      // notificação local ainda não tiver sido resolvida por algum motivo).
+      // A notificação em si NUNCA é removida aqui — só quando a versão
+      // instalada alcançar o `versionCode` anunciado (ver
+      // `AppUpdateNotificationLocalStore.resolverSeVersaoAlcancada`), então
+      // escolher "Agora não"/"Depois" no diálogo a mantém na central.
+      if (notificacao.tipo == TipoNotificacao.atualizacaoDisponivel) {
+        if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+        unawaited(ref.read(appUpdateControllerProvider.notifier).verificar());
       }
     }
 

@@ -16,6 +16,8 @@ import '../../features/configuracoes/presentation/configuracoes_page.dart';
 import '../../features/dashboard/presentation/dashboard_page.dart';
 import '../../features/localizacoes/presentation/localizacoes_page.dart';
 import '../../features/movimentacoes/presentation/movimentacoes_page.dart';
+import '../../features/patrimonios/ajuste_direto/presentation/ajuste_direto_page.dart';
+import '../../features/patrimonios/domain/patrimonio_detalhe.dart';
 import '../../features/patrimonios/importacao/presentation/patrimonio_import_page.dart';
 import '../../features/patrimonios/presentation/patrimonio_detail_page.dart';
 import '../../features/patrimonios/presentation/patrimonio_form_page.dart';
@@ -133,6 +135,17 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 path: 'retificar-unidade',
                 name: 'patrimonio-retificar-unidade',
                 builder: (context, state) => const RetificacaoPage(),
+              ),
+              // Precisa vir antes de ':id' (mesmo motivo de 'novo' acima).
+              // `extra` (PatrimonioDetalhe) é opcional — quando chega da
+              // tela de detalhe/scanner, pré-carrega o patrimônio já
+              // resolvido (nunca busca de novo pelo tombamento).
+              GoRoute(
+                path: 'ajuste-direto',
+                name: 'patrimonio-ajuste-direto',
+                builder: (context, state) => AjusteDiretoPage(
+                  patrimonioPreCarregado: state.extra as PatrimonioDetalhe?,
+                ),
               ),
               GoRoute(
                 path: ':id',

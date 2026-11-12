@@ -10,6 +10,7 @@ import 'package:invtec/features/notificacoes/data/app_notification_repository_su
 import 'package:invtec/features/notificacoes/domain/app_notification.dart';
 import 'package:invtec/features/notificacoes/domain/app_notification_repository.dart';
 import 'package:invtec/features/notificacoes/presentation/widgets/notification_bell.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/fake_auth_repository.dart';
 import '../fake_app_notification_repository.dart';
@@ -107,6 +108,14 @@ Future<(FakeAuthRepository, FakeAppNotificationRepository)> _pumpBell(
 }
 
 void main() {
+  // `NotificacoesController.build` agora também lê a notificação LOCAL de
+  // atualização (`AppUpdateNotificationLocalStore`, `shared_preferences`)
+  // — mock em memória, nunca o canal de plataforma real (mesma convenção
+  // de `sidebar_collapse_test.dart`/`theme_mode_controller_test.dart`).
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   group('NotificationBell', () {
     testWidgets('sem não lidas: sem badge e tooltip simples', (tester) async {
       await _pumpBell(tester, notificacoes: [_notificacao(lidaEm: DateTime(2026, 1, 1))]);

@@ -1,5 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Atualização própria do app Android (sem Play Store, InvTec) — só a
+         permissão mínima para o próprio usuário confirmar a instalação de
+         um APK baixado pelo app; nunca instalação silenciosa/automática,
+         sempre com a confirmação do Android/usuário no instalador nativo. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Leitor de patrimônio pela câmera (InvTec 4.0) — `required="false"`
          porque o resto do app funciona normalmente num dispositivo sem
          câmera; a tela de scanner é a única que fica indisponível. -->

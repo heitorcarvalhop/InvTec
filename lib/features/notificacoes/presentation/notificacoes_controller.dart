@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../atualizacao/data/app_update_notification_local_store.dart';
+import '../../atualizacao/domain/app_update_notification_local.dart';
 import '../../auth/domain/auth_status.dart';
 import '../../auth/domain/profile.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -20,8 +22,25 @@ class NotificacoesState {
   final int naoLidas;
 }
 
-/// Estado administrativo de notificações — só existe de verdade para ADMIN.
+/// Combina duas fontes bem diferentes numa única central:
 ///
+/// 1. ADMINISTRATIVA (Supabase, tabela `notifications` + Realtime) — só
+///    existe de verdade para ADMIN ativo; para qualquer outro perfil,
+///    `recentes`/`naoLidas` nunca incluem nada desta fonte (nem o
+///    repositório nem o canal Realtime são tocados — ver `build` abaixo).
+/// 2. LOCAL (notificação de "atualização Android disponível",
+///    `AppUpdateNotificationLocalStore`/`shared_preferences`) — SEMPRE
+///    calculada, para QUALQUER perfil autenticado, sem nenhum gate de
+///    ADMIN: nunca uma linha no Supabase (vazaria o aviso Android para
+///    usuários Windows), só o armazenamento local do próprio aparelho.
+///
+/// O antigo "vazio administrativo" (usuário não-ADMIN) virou "só a parte
+/// LOCAL, sem a parte administrativa" — nunca mais literalmente vazio só
+/// por não ser ADMIN (achado de QA: antes disso, a central inteira era
+/// efetivamente ADMIN-only; ver também `AppShell`, que agora mostra o sino
+/// para qualquer perfil ativo, não só ADMIN).
+///
+
 /// Observa `authControllerProvider` via `ref.read` + `ref.listen` — NUNCA
 /// `ref.watch` — mesmo padrão (e mesmo motivo) de
 /// `SeiConclusaoLoteController`: `ref.watch` recriaria este `build()` a
@@ -78,8 +97,22 @@ class NotificacoesController extends AsyncNotifier<NotificacoesState> {
       ref.invalidateSelf();
     });
 
+    // Parte LOCAL: SEMPRE calculada, para QUALQUER perfil autenticado — a
+    // única parte desta central que não exige ADMIN (ver documentação da
+    // classe). `ref.watch` aqui não é um problema do tipo "ReplaySubject"
+    // (ver nota no topo do arquivo): o provider do store é um `Provider`
+    // comum, nunca recriado por eventos externos, então observá-lo nunca
+    // causa reentrância.
+    final notificacaoLocal = await ref.watch(appUpdateNotificationLocalStoreProvider).listar();
+    final locais = notificacaoLocal == null ? const <AppNotification>[] : [notificacaoLocal];
+
     if (!ehAdminAtivo || profile == null) {
-      return const NotificacoesState.vazio();
+      // "Vazio administrativo": nunca mais literalmente vazio só por não
+      // ser ADMIN — a parte LOCAL (se houver notificação de atualização
+      // ativa) continua presente. A parte ADMINISTRATIVA (repositório
+      // Supabase + Realtime) permanece 100% restrita a ADMIN ativo, sem
+      // mudança: nem o repositório nem o canal Realtime são tocados aqui.
+      return _combinar(administrativas: const [], locais: locais);
     }
 
     final repository = ref.watch(appNotificationRepositoryProvider);
@@ -94,20 +127,62 @@ class NotificacoesController extends AsyncNotifier<NotificacoesState> {
 
     final recentesFuture = repository.listarRecentes();
     final naoLidasFuture = repository.contarNaoLidas();
-    final recentes = await recentesFuture;
-    final naoLidas = await naoLidasFuture;
+    final administrativas = await recentesFuture;
+    final naoLidasAdministrativas = await naoLidasFuture;
 
-    return NotificacoesState(recentes: recentes, naoLidas: naoLidas);
+    return _combinar(
+      administrativas: administrativas,
+      locais: locais,
+      naoLidasAdministrativas: naoLidasAdministrativas,
+    );
   }
 
+  /// Mesma lógica de merge+ordenação (mais recente primeiro) de
+  /// `mesclarHistoricoPatrimonio` (`lib/features/movimentacoes/domain/
+  /// evento_historico_patrimonio.dart`, feature "Ajuste Direto" — só
+  /// referência de padrão, não reaproveitada em código, para não acoplar
+  /// duas features sem relação). `naoLidas` soma a contagem EXATA do
+  /// servidor (`contarNaoLidas`, que pode ir além do que `listarRecentes`
+  /// trouxe) com as não lidas da parte local (0 ou 1, nunca mais que uma
+  /// notificação local ativa por vez — ver `AppUpdateNotificationLocalStore`).
+  NotificacoesState _combinar({
+    required List<AppNotification> administrativas,
+    required List<AppNotification> locais,
+    int naoLidasAdministrativas = 0,
+  }) {
+    final todas = [...administrativas, ...locais]..sort((a, b) => b.criadaEm.compareTo(a.criadaEm));
+    final naoLidasLocais = locais.where((n) => !n.lida).length;
+    return NotificacoesState(recentes: todas, naoLidas: naoLidasAdministrativas + naoLidasLocais);
+  }
+
+  /// A notificação LOCAL de atualização tem seu PRÓPRIO caminho de "marcar
+  /// como lida" (`AppUpdateNotificationLocalStore`/shared_preferences) —
+  /// nunca chama o repositório Supabase para um [id] que não existe lá
+  /// (ver [ehIdNotificacaoAtualizacaoLocal]). As notificações
+  /// administrativas continuam exatamente como antes.
   Future<void> marcarComoLida(String id) async {
-    await ref.read(appNotificationRepositoryProvider).marcarComoLida(id);
+    if (ehIdNotificacaoAtualizacaoLocal(id)) {
+      await ref.read(appUpdateNotificationLocalStoreProvider).marcarComoLida(id);
+    } else {
+      await ref.read(appNotificationRepositoryProvider).marcarComoLida(id);
+    }
     ref.invalidateSelf();
     await future;
   }
 
+  /// Marca como lidas tanto as administrativas (só quando ADMIN ativo —
+  /// nunca chama o repositório Supabase fora disso, preservando o
+  /// comportamento exato de antes para quem não é ADMIN) quanto a
+  /// notificação local de atualização, se houver uma ativa.
   Future<void> marcarTodasComoLidas() async {
-    await ref.read(appNotificationRepositoryProvider).marcarTodasComoLidas();
+    if (_eraAdminAtivoConhecido) {
+      await ref.read(appNotificationRepositoryProvider).marcarTodasComoLidas();
+    }
+    final localStore = ref.read(appUpdateNotificationLocalStoreProvider);
+    final local = await localStore.listar();
+    if (local != null) {
+      await localStore.marcarComoLida(local.id);
+    }
     ref.invalidateSelf();
     await future;
   }

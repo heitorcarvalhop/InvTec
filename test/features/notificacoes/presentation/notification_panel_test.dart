@@ -3,14 +3,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:invtec/core/theme/app_theme.dart';
+import 'package:invtec/features/atualizacao/presentation/app_update_controller.dart';
 import 'package:invtec/features/auth/data/auth_repository_supabase.dart';
 import 'package:invtec/features/auth/domain/profile.dart';
 import 'package:invtec/features/notificacoes/data/app_notification_repository_supabase.dart';
 import 'package:invtec/features/notificacoes/domain/app_notification.dart';
 import 'package:invtec/features/notificacoes/presentation/widgets/notification_panel.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/fake_auth_repository.dart';
 import '../fake_app_notification_repository.dart';
+
+/// Fake de `AppUpdateController` só para contar chamadas a `verificar()` —
+/// nunca toca rede/`PackageInfo` real (mesmo motivo de
+/// `app_update_controller_test.dart` estender a classe real em vez de
+/// reimplementar a interface do zero: `AppUpdateController` não é abstrata).
+class _FakeAppUpdateController extends AppUpdateController {
+  int chamadasVerificar = 0;
+
+  @override
+  Future<void> verificar({bool silencioso = false}) async {
+    chamadasVerificar++;
+  }
+}
 
 Profile _adminProfile() => Profile(
   id: 'fake-admin-id',
@@ -77,6 +92,7 @@ Future<(FakeAuthRepository, FakeAppNotificationRepository)> _pumpPanel(
   List<AppNotification> notificacoes = const [],
   Size windowSize = const Size(400, 700),
   double panelWidth = 380,
+  AppUpdateController? fakeAppUpdateController,
 }) async {
   tester.view.physicalSize = windowSize;
   tester.view.devicePixelRatio = 1;
@@ -96,6 +112,8 @@ Future<(FakeAuthRepository, FakeAppNotificationRepository)> _pumpPanel(
       overrides: [
         authRepositoryProvider.overrideWithValue(fakeAuth),
         appNotificationRepositoryProvider.overrideWithValue(fakeNotif),
+        if (fakeAppUpdateController != null)
+          appUpdateControllerProvider.overrideWith(() => fakeAppUpdateController),
       ],
       child: MaterialApp.router(theme: AppTheme.light, routerConfig: _routerDeTeste(panelWidth)),
     ),
@@ -106,6 +124,14 @@ Future<(FakeAuthRepository, FakeAppNotificationRepository)> _pumpPanel(
 }
 
 void main() {
+  // `NotificacoesController.build` agora também lê a notificação LOCAL de
+  // atualização (`AppUpdateNotificationLocalStore`, `shared_preferences`)
+  // — mock em memória, nunca o canal de plataforma real (mesma convenção
+  // de `sidebar_collapse_test.dart`/`theme_mode_controller_test.dart`).
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   group('formatarTempoRelativo', () {
     test('minutos, horas e dias em português', () {
       final agora = DateTime(2026, 1, 10, 12, 0, 0);
@@ -200,6 +226,35 @@ void main() {
       // Continua na mesma rota (painel) — nenhuma navegação foi tentada.
       expect(find.text('Notificações'), findsOneWidget);
       expect(find.text('Detalhe joao-id'), findsNothing);
+    });
+
+    testWidgets('tocar numa notificação de atualização disponível chama AppUpdateController.verificar()', (
+      tester,
+    ) async {
+      final fakeUpdateController = _FakeAppUpdateController();
+      await _pumpPanel(
+        tester,
+        fakeAppUpdateController: fakeUpdateController,
+        notificacoes: [
+          AppNotification(
+            id: 'local-update-20',
+            eventId: 'local-update-20',
+            tipo: TipoNotificacao.atualizacaoDisponivel,
+            titulo: 'Atualização disponível',
+            corpo: 'Versão 1.6.0 disponível para instalação.',
+            alvoUsuarioId: '',
+            criadaEm: DateTime.now(),
+          ),
+        ],
+      );
+
+      await tester.tap(find.text('Atualização disponível'));
+      await tester.pumpAndSettle();
+
+      expect(fakeUpdateController.chamadasVerificar, 1);
+      // Nunca navega para nenhuma tela de usuário-alvo: continua na mesma
+      // rota (painel) — só a verificação de atualização foi disparada.
+      expect(find.text('Notificações'), findsOneWidget);
     });
 
     testWidgets('botão "Marcar todas como lidas" desabilita quando não há não lidas', (
