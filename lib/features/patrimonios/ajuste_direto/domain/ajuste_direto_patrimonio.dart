@@ -1,3 +1,5 @@
+import '../../../../core/utils/setor_display.dart';
+
 /// Uma linha de auditoria de `public.patrimonio_ajustes_diretos` — gravada
 /// automaticamente pelo servidor (`ajustar_patrimonio_admin`) a cada ajuste
 /// direto de gerência/localização feito por um ADMIN, nunca pelo cliente.
@@ -20,6 +22,8 @@ class AjusteDiretoPatrimonio {
     this.localizacaoAnteriorNome,
     this.localizacaoNovoId,
     this.localizacaoNovoNome,
+    this.localizacaoAnteriorGerencia,
+    this.localizacaoNovoGerencia,
     this.observacao,
   });
 
@@ -37,6 +41,11 @@ class AjusteDiretoPatrimonio {
       localizacaoAnteriorNome: json['localizacao_anterior_nome'] as String?,
       localizacaoNovoId: json['localizacao_novo_id'] as String?,
       localizacaoNovoNome: json['localizacao_novo_nome'] as String?,
+      // Gerência dona da localização, resolvida pelo ID gravado no evento
+      // (embed `localizacoes!localizacao_*_id(setores(nome, sigla))`) — nunca
+      // pelo nome, que se repete entre gerências. Sem ID ou sem embed: null.
+      localizacaoAnteriorGerencia: gerenciaDaLocalizacao(json['localizacao_anterior'] as Map<String, dynamic>?),
+      localizacaoNovoGerencia: gerenciaDaLocalizacao(json['localizacao_novo'] as Map<String, dynamic>?),
       observacao: json['observacao'] as String?,
     );
   }
@@ -56,5 +65,18 @@ class AjusteDiretoPatrimonio {
   final String? localizacaoAnteriorNome;
   final String? localizacaoNovoId;
   final String? localizacaoNovoNome;
+
+  /// Sigla (ou nome) da gerência dona de cada localização, obtida pelo ID do
+  /// evento. `null` quando o evento não tem ID de localização ou o dado não
+  /// veio — o rótulo cai para só o nome, sem inventar associação.
+  final String? localizacaoAnteriorGerencia;
+  final String? localizacaoNovoGerencia;
   final String? observacao;
+
+  /// "NOME · GERÊNCIA" (ver [rotuloLocalComGerencia]); o nome é o snapshot
+  /// preservado no momento do ajuste.
+  String? get localizacaoAnteriorRotulo =>
+      rotuloLocalComGerencia(nome: localizacaoAnteriorNome, gerencia: localizacaoAnteriorGerencia);
+  String? get localizacaoNovoRotulo =>
+      rotuloLocalComGerencia(nome: localizacaoNovoNome, gerencia: localizacaoNovoGerencia);
 }

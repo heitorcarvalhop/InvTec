@@ -98,9 +98,9 @@ class _MovimentacaoConteudo extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text('$origem → $destino', style: AppTypography.body(context)),
-        if (item.localizacaoDestinoNome != null)
+        if (item.localizacaoDestinoRotulo != null)
           Text(
-            'Localização: ${item.localizacaoDestinoNome}',
+            'Localização: ${item.localizacaoDestinoRotulo}',
             style: AppTypography.auxiliary(context),
           ),
         if (item.responsavelDestino != null)
@@ -124,8 +124,8 @@ class _AjusteDiretoConteudo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final localizacaoAnterior = ajuste.localizacaoAnteriorNome ?? 'sem localização';
-    final localizacaoNova = ajuste.localizacaoNovoNome ?? 'sem localização';
+    final localizacaoAnterior = ajuste.localizacaoAnteriorRotulo ?? 'sem localização';
+    final localizacaoNova = ajuste.localizacaoNovoRotulo ?? 'sem localização';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

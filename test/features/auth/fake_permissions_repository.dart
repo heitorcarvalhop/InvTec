@@ -30,6 +30,9 @@ class FakePermissionsRepository implements PermissionsRepository {
     // ADMIN-only); só a ESCRITA via `ajustar_patrimonio_admin` exige esta
     // chave.
     'patrimonio.ajuste_direto',
+    // ADMIN, GESTOR e OPERADOR (nunca CONSULTA) — migration local
+    // 20261116100000_add_posse_patrimonio.sql.
+    'patrimonio.alterar_posse',
     'movimentacao.view',
     'movimentacao.create',
     'setor.view',
@@ -40,6 +43,14 @@ class FakePermissionsRepository implements PermissionsRepository {
     'tipo_patrimonio.manage',
     'sei.view',
     'sei.manage',
+    // Inventário patrimonial (migrations 20261117–20261121, ainda locais):
+    // view=todos; manage/aprovar=ADMIN+GESTOR; conferir=+OPERADOR;
+    // bloqueio_global=ADMIN.
+    'inventario.view',
+    'inventario.manage',
+    'inventario.conferir',
+    'inventario.aprovar',
+    'inventario.bloqueio_global',
   };
 
   factory FakePermissionsRepository.paraPerfil(ProfilePerfil perfil) {
@@ -54,6 +65,7 @@ class FakePermissionsRepository implements PermissionsRepository {
             'patrimonio.compare_update',
             'patrimonio.import_historico',
             'patrimonio.ajuste_direto',
+            'inventario.bloqueio_global',
           }),
         );
       case ProfilePerfil.operador:
@@ -62,6 +74,7 @@ class FakePermissionsRepository implements PermissionsRepository {
             'patrimonio.view',
             'patrimonio.create',
             'patrimonio.edit',
+            'patrimonio.alterar_posse',
             'movimentacao.view',
             'movimentacao.create',
             'setor.view',
@@ -69,6 +82,8 @@ class FakePermissionsRepository implements PermissionsRepository {
             'tipo_patrimonio.view',
             'sei.view',
             'sei.manage',
+            'inventario.view',
+            'inventario.conferir',
           },
         );
       case ProfilePerfil.consulta:
@@ -80,6 +95,7 @@ class FakePermissionsRepository implements PermissionsRepository {
             'localizacao.view',
             'tipo_patrimonio.view',
             'sei.view',
+            'inventario.view',
           },
         );
     }

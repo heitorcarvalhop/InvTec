@@ -20,6 +20,7 @@ class SetorCompactText extends StatelessWidget {
     this.overflow = TextOverflow.ellipsis,
     this.maxLines,
     this.fallback = '—',
+    this.tooltipSempre = false,
   });
 
   final String? nome;
@@ -29,6 +30,11 @@ class SetorCompactText extends StatelessWidget {
   final int? maxLines;
   final String fallback;
 
+  /// Em contexto onde o texto pode ser cortado (célula de tabela, `maxLines`),
+  /// mostra o nome completo por tooltip MESMO quando o texto visível já é o
+  /// próprio nome (setor sem sigla) — senão o corte seria irrecuperável.
+  final bool tooltipSempre;
+
   @override
   Widget build(BuildContext context) {
     final texto = siglaOuNomeSetor(sigla: sigla, nome: nome) ?? fallback;
@@ -36,8 +42,8 @@ class SetorCompactText extends StatelessWidget {
     // Só mostra tooltip quando o texto visível é de fato uma ABREVIAÇÃO do
     // nome (a sigla) — evitar um tooltip que repete o próprio texto já
     // visível (quando cai no fallback do nome completo).
-    final mostrandoSigla =
-        texto != nomeAparado && nomeAparado != null && nomeAparado.isNotEmpty;
+    final temNome = nomeAparado != null && nomeAparado.isNotEmpty;
+    final mostrandoSigla = temNome && texto != nomeAparado;
 
     final textWidget = Text(
       texto,
@@ -45,7 +51,7 @@ class SetorCompactText extends StatelessWidget {
       overflow: overflow,
       maxLines: maxLines,
     );
-    if (!mostrandoSigla) return textWidget;
+    if (!mostrandoSigla && !(tooltipSempre && temNome)) return textWidget;
     return Tooltip(message: nomeAparado, child: textWidget);
   }
 }

@@ -23,6 +23,7 @@ class NavLocation {
   static const _admin = '/administracao/usuarios';
   // Setores saiu da barra inferior, mas segue sendo tela principal do menu.
   static const _setores = '/setores';
+  static const _inventario = '/inventario';
 
   /// Caminho real em exibição, incluindo páginas empilhadas com `push`
   /// (o `state` do `ShellRoute` não enxerga essas pushes — origem do bug em
@@ -59,6 +60,7 @@ class NavLocation {
     final p = normalizar(path);
     return ehRaizDeAba(p) ||
         p == _setores ||
+        p == _inventario ||
         p == _configuracoes ||
         p == _admin;
   }
@@ -70,6 +72,7 @@ class NavLocation {
     if (p.startsWith('/patrimonios/')) return '/patrimonios';
     if (p.startsWith('/movimentacoes/')) return '/movimentacoes';
     if (p.startsWith('/setores/')) return '/setores';
+    if (p.startsWith('$_inventario/')) return _inventario;
     if (p.startsWith('$_admin/')) return _admin;
     return '/dashboard';
   }
@@ -96,6 +99,10 @@ class NavLocation {
         return 'Movimentações';
       case '/setores':
         return 'Setores';
+      case _inventario:
+        return 'Inventário';
+      case '/inventario/novo':
+        return 'Nova campanha';
       case _configuracoes:
         return 'Configurações';
       case _admin:
@@ -103,6 +110,10 @@ class NavLocation {
     }
     if (p.startsWith('/patrimonios/')) return 'Detalhes do patrimônio';
     if (p.startsWith('/movimentacoes/')) return 'Movimentação';
+    if (p.startsWith('$_inventario/') && p.contains('/conferir')) {
+      return p.endsWith('/lista') ? 'Lista da conferência' : 'Conferência';
+    }
+    if (p.startsWith('$_inventario/')) return 'Campanha de inventário';
     if (p.endsWith('/localizacoes')) return 'Localizações';
     if (p.startsWith('$_admin/')) return 'Usuário';
     return 'InvTec';

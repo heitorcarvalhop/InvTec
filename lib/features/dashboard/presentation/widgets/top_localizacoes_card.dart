@@ -56,7 +56,21 @@ class TopLocalizacoesCard extends StatelessWidget {
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Expanded(
-                            child: Text(item.nome, style: AppTypography.body(context), overflow: TextOverflow.ellipsis),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item.nome, style: AppTypography.body(context), overflow: TextOverflow.ellipsis),
+                                // Setor-pai: o mesmo nome pode existir em
+                                // setores diferentes (locais distintos).
+                                if (item.subtitulo != null)
+                                  Text(
+                                    item.subtitulo!,
+                                    key: ValueKey('local-subtitulo-${item.id}'),
+                                    style: AppTypography.auxiliary(context),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                              ],
+                            ),
                           ),
                           Text(
                             '${item.quantidade}',

@@ -1,0 +1,36 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/inventario_repository_supabase.dart';
+import '../../domain/finalizacao.dart';
+import '../../relatorio/domain/relatorio_servico.dart';
+import '../inventario_providers.dart';
+
+/// Versões documentais do relatório geral (todas as revisões, inclusive as
+/// devolvidas e as substituídas).
+final versoesDocumentaisProvider = FutureProvider.autoDispose.family<List<VersaoDocumental>, String>((ref, id) {
+  ref.watch(inventarioTickProvider(id));
+  return ref.watch(inventarioRepositoryProvider).versoesDocumentais(id);
+});
+
+/// Exceções administrativas ao bloqueio, com a contagem de operações que as usaram.
+final excecoesBloqueioProvider = FutureProvider.autoDispose.family<List<ExcecaoBloqueio>, String>((ref, id) {
+  ref.watch(inventarioTickProvider(id));
+  return ref.watch(inventarioRepositoryProvider).listarExcecoesBloqueio(id);
+});
+
+/// Serviço de geração do relatório (fontes Unicode e logotipo do aplicativo).
+/// Sobrescrevível em testes.
+final relatorioServicoProvider = FutureProvider.autoDispose<RelatorioServico>((ref) async {
+  ref.keepAlive(); // lido com `ref.read` pela aba; e nenhum `ref` depois de um `await`
+  final repositorio = ref.watch(inventarioRepositoryProvider);
+  final regular = (await rootBundle.load('assets/fonts/roboto-regular.ttf')).buffer.asUint8List();
+  final negrito = (await rootBundle.load('assets/fonts/roboto-bold.ttf')).buffer.asUint8List();
+  final logo = (await rootBundle.load('assets/images/invtec_logo.png')).buffer.asUint8List();
+  return RelatorioServico(
+    repositorio,
+    bytesFonteRegular: regular,
+    bytesFonteNegrito: negrito,
+    logo: logo,
+  );
+});

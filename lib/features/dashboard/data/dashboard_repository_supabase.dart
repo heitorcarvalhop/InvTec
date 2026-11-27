@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -6,6 +7,7 @@ import '../domain/categoria_contagem.dart';
 import '../domain/dashboard_distribuicoes.dart';
 import '../domain/dashboard_repository.dart';
 import '../domain/movimentacao_resumo.dart';
+import 'leitura_paginada.dart';
 
 /// Quantas categorias mostrar em "Patrimônios por tipo" e "Locais com mais
 /// patrimônios" — os setores (hoje poucos) aparecem todos, sem corte.
@@ -93,77 +95,24 @@ class DashboardRepositorySupabase implements DashboardRepository {
       // (1000 por padrão). Sem paginar, com milhares de patrimônios só as
       // primeiras 1000 linhas (sem ordem definida) eram contadas e os
       // setores/percentuais saíam errados. Por isso lemos em páginas, com
-      // ordem estável por `id`, até esgotar a tabela.
-      final rows = <Map<String, dynamic>>[];
-      var inicio = 0;
-      while (true) {
-        final pagina = await _client
+      // ordem estável por `id`, até esgotar a tabela. As páginas são pedidas
+      // em paralelo (total conhecido via `contarPatrimonios`) em vez de uma
+      // após a outra — ver [lerTodasAsPaginas].
+      final rows = await lerTodasAsPaginas<Map<String, dynamic>>(
+        tamanhoPagina: _tamanhoPagina,
+        contarTotal: contarPatrimonios,
+        lerPagina: (inicio, fim) => _client
             .from('patrimonios')
             .select(
               'setor_atual_id, setores(nome, sigla), '
               'tipo_id, tipos_patrimonio(nome), '
-              'localizacao_atual_id, localizacoes(nome)',
+              'localizacao_atual_id, localizacoes(nome, setores(nome, sigla))',
             )
             .order('id')
-            .range(inicio, inicio + _tamanhoPagina - 1);
-        rows.addAll(pagina);
-        // Página curta = fim da tabela.
-        if (pagina.length < _tamanhoPagina) break;
-        inicio += _tamanhoPagina;
-      }
-
-      final porSetor = <String, _Contagem>{};
-      final porTipo = <String, _Contagem>{};
-      final porLocalizacao = <String, _Contagem>{};
-
-      for (final row in rows) {
-        final setorId = row['setor_atual_id'] as String?;
-        final setor = row['setores'] as Map<String, dynamic>?;
-        if (setorId != null && setor != null) {
-          final nome = (setor['sigla'] as String?) ?? (setor['nome'] as String);
-          porSetor.update(
-            setorId,
-            (c) => c.incrementado(),
-            ifAbsent: () => _Contagem(nome: nome, quantidade: 1),
-          );
-        }
-
-        final tipoId = row['tipo_id'] as String?;
-        final tipo = row['tipos_patrimonio'] as Map<String, dynamic>?;
-        if (tipoId != null && tipo != null) {
-          porTipo.update(
-            tipoId,
-            (c) => c.incrementado(),
-            ifAbsent: () =>
-                _Contagem(nome: tipo['nome'] as String, quantidade: 1),
-          );
-        }
-
-        final localizacaoId = row['localizacao_atual_id'] as String?;
-        final localizacao = row['localizacoes'] as Map<String, dynamic>?;
-        if (localizacaoId != null && localizacao != null) {
-          porLocalizacao.update(
-            localizacaoId,
-            (c) => c.incrementado(),
-            ifAbsent: () =>
-                _Contagem(nome: localizacao['nome'] as String, quantidade: 1),
-          );
-        }
-      }
-
-      final totalConsiderado = porSetor.values.fold(
-        0,
-        (soma, c) => soma + c.quantidade,
+            .range(inicio, fim),
       );
 
-      return DashboardDistribuicoes(
-        porSetor: _ordenado(porSetor),
-        porTipo: _ordenado(porTipo).take(_topTipos).toList(),
-        topLocalizacoes: _ordenado(
-          porLocalizacao,
-        ).take(_topLocalizacoes).toList(),
-        totalConsiderado: totalConsiderado,
-      );
+      return agregarDistribuicoes(rows);
     } on PostgrestException catch (e) {
       throw AppException(
         'Falha ao carregar a distribuição de patrimônios',
@@ -197,13 +146,85 @@ class DashboardRepositorySupabase implements DashboardRepository {
   }
 }
 
+/// Agrega as linhas lidas de `patrimonios` em setor/tipo/localização.
+///
+/// O agrupamento é sempre por **id** (nunca por nome): o banco só garante
+/// unicidade de `(setor_id, nome)` em `localizacoes`, então o mesmo nome pode
+/// existir em dois setores e são locais distintos. Para o usuário conseguir
+/// distingui-los, cada localização leva a sigla do setor-pai (ou o nome, se
+/// não houver sigla) em [CategoriaContagem.subtitulo].
+@visibleForTesting
+DashboardDistribuicoes agregarDistribuicoes(List<Map<String, dynamic>> rows) {
+  final porSetor = <String, _Contagem>{};
+  final porTipo = <String, _Contagem>{};
+  final porLocalizacao = <String, _Contagem>{};
+
+  for (final row in rows) {
+    final setorId = row['setor_atual_id'] as String?;
+    final setor = row['setores'] as Map<String, dynamic>?;
+    if (setorId != null && setor != null) {
+      final nome = (setor['sigla'] as String?) ?? (setor['nome'] as String);
+      porSetor.update(
+        setorId,
+        (c) => c.incrementado(),
+        ifAbsent: () => _Contagem(nome: nome, quantidade: 1),
+      );
+    }
+
+    final tipoId = row['tipo_id'] as String?;
+    final tipo = row['tipos_patrimonio'] as Map<String, dynamic>?;
+    if (tipoId != null && tipo != null) {
+      porTipo.update(
+        tipoId,
+        (c) => c.incrementado(),
+        ifAbsent: () => _Contagem(nome: tipo['nome'] as String, quantidade: 1),
+      );
+    }
+
+    final localizacaoId = row['localizacao_atual_id'] as String?;
+    final localizacao = row['localizacoes'] as Map<String, dynamic>?;
+    if (localizacaoId != null && localizacao != null) {
+      final setorPai = localizacao['setores'] as Map<String, dynamic>?;
+      final subtitulo =
+          (setorPai?['sigla'] as String?) ?? (setorPai?['nome'] as String?);
+      porLocalizacao.update(
+        localizacaoId,
+        (c) => c.incrementado(),
+        ifAbsent: () => _Contagem(
+          nome: localizacao['nome'] as String,
+          quantidade: 1,
+          subtitulo: subtitulo,
+        ),
+      );
+    }
+  }
+
+  final totalConsiderado = porSetor.values.fold(
+    0,
+    (soma, c) => soma + c.quantidade,
+  );
+
+  return DashboardDistribuicoes(
+    porSetor: _ordenado(porSetor),
+    porTipo: _ordenado(porTipo).take(_topTipos).toList(),
+    topLocalizacoes: _ordenado(porLocalizacao).take(_topLocalizacoes).toList(),
+    totalConsiderado: totalConsiderado,
+  );
+}
+
 class _Contagem {
-  const _Contagem({required this.nome, required this.quantidade});
+  const _Contagem({
+    required this.nome,
+    required this.quantidade,
+    this.subtitulo,
+  });
 
   final String nome;
   final int quantidade;
+  final String? subtitulo;
 
-  _Contagem incrementado() => _Contagem(nome: nome, quantidade: quantidade + 1);
+  _Contagem incrementado() =>
+      _Contagem(nome: nome, quantidade: quantidade + 1, subtitulo: subtitulo);
 }
 
 List<CategoriaContagem> _ordenado(Map<String, _Contagem> contagens) {
@@ -214,6 +235,7 @@ List<CategoriaContagem> _ordenado(Map<String, _Contagem> contagens) {
               id: e.key,
               nome: e.value.nome,
               quantidade: e.value.quantidade,
+              subtitulo: e.value.subtitulo,
             ),
           )
           .toList()

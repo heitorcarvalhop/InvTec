@@ -44,6 +44,9 @@ class SetorRepositorySupabase implements SetorRepository {
       final rows = await query
           .order('ativo', ascending: false)
           .order('nome', ascending: true)
+          // Desempate estável: sem ele, nomes iguais podem repetir/sumir
+          // entre páginas consecutivas.
+          .order('id', ascending: true)
           .range(offset, offset + limit - 1);
 
       return rows.map(Setor.fromJson).toList();

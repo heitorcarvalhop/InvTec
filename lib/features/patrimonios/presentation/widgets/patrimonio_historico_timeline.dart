@@ -72,9 +72,9 @@ class _TimelineEntry extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text('$origem → $destino', style: AppTypography.body(context)),
-                  if (item.localizacaoDestinoNome != null)
+                  if (item.localizacaoDestinoRotulo != null)
                     Text(
-                      'Localização: ${item.localizacaoDestinoNome}',
+                      'Localização: ${item.localizacaoDestinoRotulo}',
                       style: AppTypography.auxiliary(context),
                     ),
                   if (item.responsavelDestino != null)

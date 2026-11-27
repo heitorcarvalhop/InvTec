@@ -70,9 +70,64 @@ local_test_data/
 /dist/
 *.zip
 
-# Estado local do Supabase CLI (cache de versão/projeto, não é código do projeto).
+# Supabase — o código-fonte reproduzível DEVE ser versionado: migrations,
+# Edge Functions (inclui fontes TTF + licença), RPC/SQL manuais, testes,
+# ferramentas e procedimentos. Por isso NÃO há mais uma regra ampla `supabase/`
+# (ela também ocultava `scripts/supabase/`). Só o que é local/sensível é
+# ignorado, de forma específica:
+# - estado local da CLI (cache de versão/projeto, linkagem, branches)
 supabase/.temp/
-supabase/
+supabase/.branches/
+supabase/.env*
+supabase/functions/**/.env*
+supabase/functions/node_modules/
+supabase/functions/**/node_modules/
+# - volumes/bancos locais e dumps (podem conter dados patrimoniais reais)
+supabase/.volumes/
+supabase/**/*.dump
+supabase/**/*.backup
+supabase/**/*.sqlite
+supabase/**/*.sqlite3
+supabase/**/*.db
+supabase/**/pgdata/
+supabase/**/pg_data/
+# - saídas geradas por harnesses/ferramentas (ex.: PostgreSQL local de teste)
+supabase/**/*.out
+supabase/**/tmp/
+supabase/**/.tmp/
+supabase/**/output/
+# - pré-verificação do lote 121: contém tombamentos REAIS (dado patrimonial
+#   institucional). O gerador (scripts/supabase/*.ps1) é versionado; o produto
+#   gerado, não.
+supabase/manual/*_preverificacao.sql
+# - notas internas de análise (dados institucionais da SEMAD: unidades,
+#   localizações, relatórios consolidados). Ficam locais até revisão de
+#   publicação; migrations/RPCs não dependem delas.
+supabase/notas_internas/
+
+# Chaves privadas/segredos (assinatura RSA do Inventário e afins). A chave
+# PRIVADA de assinatura vive apenas como secret do Edge (nunca no repositório).
+# A chave pública (certificado/JWK público) pode ser versionada com outro nome.
+*.pem
+*.key
+*.p8
+*.p12
+*pkcs8*
+*private*key*
+*.secret
+*secrets*.json
+*service_role*
+*.pfx.base64
+
+# Dumps/bancos locais e dados patrimoniais reais exportados
+*.dump
+*.sqlite
+*.sqlite3
+*.db
+node_modules/
+.venv/
+venv/
+__pycache__/
 
 
 # Certificado de assinatura MSIX — a chave privada (.pfx) NUNCA pode ser

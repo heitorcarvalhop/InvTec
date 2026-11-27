@@ -13,6 +13,8 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
+        android:fullBackupContent="@xml/invtec_backup_rules"
+        android:dataExtractionRules="@xml/invtec_data_extraction_rules"
         android:label="InvTec"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

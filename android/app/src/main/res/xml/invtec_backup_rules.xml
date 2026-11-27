@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 e anteriores (android:fullBackupContent). Dados SENSÍVEIS do
+     inventário ficam FORA do backup automático: o diário cifrado e as fotos
+     (a chave de cifra vive no Android Keystore, que NÃO é copiado — um backup
+     restaurado seria ilegível e daria a falsa impressão de fila preservada).
+     Os demais dados do app seguem a política padrão (nada foi desativado). -->
+<full-backup-content>
+    <exclude domain="file" path="inventario_conferencia/" />
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+</full-backup-content>

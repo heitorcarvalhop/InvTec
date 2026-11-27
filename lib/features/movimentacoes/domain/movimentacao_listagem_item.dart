@@ -1,3 +1,4 @@
+import '../../../core/utils/setor_display.dart';
 import 'movimentacao.dart';
 
 /// Uma linha da listagem geral de movimentações — já traz tudo que a
@@ -19,6 +20,8 @@ class MovimentacaoListagemItem {
     this.setorDestinoSigla,
     this.localizacaoOrigemNome,
     this.localizacaoDestinoNome,
+    this.localizacaoOrigemUnidade,
+    this.localizacaoDestinoUnidade,
     this.responsavelOrigem,
     this.responsavelDestino,
     this.motivo,
@@ -56,6 +59,9 @@ class MovimentacaoListagemItem {
       setorDestinoSigla: setorDestino?['sigla'] as String?,
       localizacaoOrigemNome: localizacaoOrigem?['nome'] as String?,
       localizacaoDestinoNome: localizacaoDestino?['nome'] as String?,
+      // Gerência dona de cada localização (embed aninhado `setores(nome, sigla)`).
+      localizacaoOrigemUnidade: gerenciaDaLocalizacao(localizacaoOrigem),
+      localizacaoDestinoUnidade: gerenciaDaLocalizacao(localizacaoDestino),
       responsavelOrigem: json['responsavel_origem'] as String?,
       responsavelDestino: json['responsavel_destino'] as String?,
       motivo: json['motivo'] as String?,
@@ -83,6 +89,11 @@ class MovimentacaoListagemItem {
   final String? setorDestinoSigla;
   final String? localizacaoOrigemNome;
   final String? localizacaoDestinoNome;
+
+  /// Sigla (ou nome) da gerência dona de cada localização. `null` quando o
+  /// dado não veio — o rótulo cai para só o nome, nunca bloqueia a tela.
+  final String? localizacaoOrigemUnidade;
+  final String? localizacaoDestinoUnidade;
   final String? responsavelOrigem;
   final String? responsavelDestino;
   final String? motivo;
@@ -91,6 +102,12 @@ class MovimentacaoListagemItem {
   final String? numeroChamado;
   final String? autorNome;
   final DateTime dataMovimentacao;
+
+  /// "NOME · GERÊNCIA" (ver [rotuloLocalComGerencia]).
+  String? get localizacaoOrigemRotulo =>
+      rotuloLocalComGerencia(nome: localizacaoOrigemNome, gerencia: localizacaoOrigemUnidade);
+  String? get localizacaoDestinoRotulo =>
+      rotuloLocalComGerencia(nome: localizacaoDestinoNome, gerencia: localizacaoDestinoUnidade);
 
   /// Responsável exibido na coluna/detalhe: o de destino (quem fica com o
   /// patrimônio depois da movimentação) é mais relevante que o de origem;

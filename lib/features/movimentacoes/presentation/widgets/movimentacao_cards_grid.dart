@@ -76,7 +76,7 @@ class MovimentacaoCard extends StatelessWidget {
     // destino é mais relevante (é onde o patrimônio está depois da
     // movimentação) e só cai para a de origem quando não há destino (ex.:
     // BAIXA).
-    final localizacao = item.localizacaoDestinoNome ?? item.localizacaoOrigemNome;
+    final localizacao = item.localizacaoDestinoRotulo ?? item.localizacaoOrigemRotulo;
 
     return Card(
       child: InkWell(
@@ -116,6 +116,8 @@ class MovimentacaoCard extends StatelessWidget {
                 child: SetorCompactText(
                   nome: item.setorOrigemNome,
                   sigla: item.setorOrigemSigla,
+                  tooltipSempre: true,
+                  maxLines: 3,
                   style: AppTypography.body(context),
                 ),
               ),
@@ -125,6 +127,8 @@ class MovimentacaoCard extends StatelessWidget {
                 child: SetorCompactText(
                   nome: item.setorDestinoNome,
                   sigla: item.setorDestinoSigla,
+                  tooltipSempre: true,
+                  maxLines: 3,
                   style: AppTypography.body(context),
                 ),
               ),
@@ -132,7 +136,16 @@ class MovimentacaoCard extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xs),
                 _CampoCard(
                   label: 'Localização',
-                  child: Text(localizacao, overflow: TextOverflow.ellipsis, style: AppTypography.body(context)),
+                  child: Tooltip(
+                    message: localizacao,
+                    child: Text(
+                      localizacao,
+                      key: const ValueKey('movimentacao-card-localizacao'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.body(context),
+                    ),
+                  ),
                 ),
               ],
               if (item.responsavelExibido != null) ...[

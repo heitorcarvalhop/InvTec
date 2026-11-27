@@ -14,6 +14,12 @@ import '../../features/administracao/presentation/admin_usuario_detalhe_page.dar
 import '../../features/administracao/presentation/admin_usuarios_page.dart';
 import '../../features/configuracoes/presentation/configuracoes_page.dart';
 import '../../features/dashboard/presentation/dashboard_page.dart';
+import '../../features/inventario/conferencia/presentation/conferencia_inicio_page.dart';
+import '../../features/inventario/conferencia/presentation/conferencia_lista_page.dart';
+import '../../features/inventario/conferencia/presentation/conferencia_sessao_page.dart';
+import '../../features/inventario/presentation/inventario_criar_page.dart';
+import '../../features/inventario/presentation/inventario_detalhe_page.dart';
+import '../../features/inventario/presentation/inventario_lista_page.dart';
 import '../../features/localizacoes/presentation/localizacoes_page.dart';
 import '../../features/movimentacoes/presentation/movimentacoes_page.dart';
 import '../../features/patrimonios/ajuste_direto/presentation/ajuste_direto_page.dart';
@@ -176,6 +182,53 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => MovimentacoesPage(
                   movimentacaoId: state.pathParameters['id'],
                 ),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: '/inventario',
+            name: 'inventario',
+            builder: (context, state) => const InventarioListaPage(),
+            routes: [
+              // 'novo' antes de ':id' (mesmo motivo de '/patrimonios/novo').
+              GoRoute(
+                path: 'novo',
+                name: 'inventario-novo',
+                builder: (context, state) => const InventarioCriarPage(),
+              ),
+              GoRoute(
+                path: ':id',
+                name: 'inventario-detalhe',
+                builder: (context, state) =>
+                    InventarioDetalhePage(id: state.pathParameters['id']!),
+                  routes: [
+                    GoRoute(
+                      path: 'conferir',
+                      name: 'inventario-conferir',
+                      builder: (context, state) =>
+                          ConferenciaInicioPage(inventarioId: state.pathParameters['id']!),
+                      routes: [
+                        GoRoute(
+                          path: ':sessaoId',
+                          name: 'inventario-conferencia-sessao',
+                          builder: (context, state) => ConferenciaSessaoPage(
+                            inventarioId: state.pathParameters['id']!,
+                            sessaoId: state.pathParameters['sessaoId']!,
+                          ),
+                          routes: [
+                            GoRoute(
+                              path: 'lista',
+                              name: 'inventario-conferencia-lista',
+                              builder: (context, state) => ConferenciaListaPage(
+                                inventarioId: state.pathParameters['id']!,
+                                sessaoId: state.pathParameters['sessaoId']!,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
               ),
             ],
           ),

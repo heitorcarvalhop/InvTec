@@ -139,8 +139,10 @@ Widget _linhaDoGrupo(List<Widget?> grupo, {required bool emGrade}) {
 /// "origem → destino" quando os dois lados existem; só um dos nomes quando
 /// só um existe; `null` (linha ocultada) quando nenhum dos dois existe.
 String? _resumoLocalizacao(MovimentacaoListagemItem item) {
-  final origem = item.localizacaoOrigemNome;
-  final destino = item.localizacaoDestinoNome;
+  // Rótulos "NOME · GERÊNCIA": comparar só pelo nome juntaria dois locais
+  // homônimos de gerências diferentes num único texto.
+  final origem = item.localizacaoOrigemRotulo;
+  final destino = item.localizacaoDestinoRotulo;
   if (origem != null && destino != null && origem != destino) return '$origem → $destino';
   return destino ?? origem;
 }

@@ -1,0 +1,275 @@
+-- InvTec 4.0 — Fase 5: testes de integração para
+-- public.importar_historico_tombamento (migration 20261019120000) +
+-- migration 20261014100000 (3A.4).
+--
+-- STATUS: PREPARADO, NUNCA EXECUTADO. Este ambiente de trabalho não tem
+-- Docker nem `psql`/`pg_ctl` disponíveis (verificado antes de escrever
+-- este arquivo: `docker --version`, `psql --version`, `Get-Command docker/
+-- psql/pg_ctl` e `Get-Service *postgres*` — todos ausentes). Nenhum destes
+-- blocos foi rodado contra Postgres algum, local ou remoto. NÃO afirmar em
+-- nenhum relatório que estes testes "passaram" sem antes executá-los de
+-- verdade contra um Postgres isolado (local ou um projeto Supabase de
+-- TESTE dedicado — nunca o de produção).
+--
+-- Pré-requisitos para rodar de verdade, quando houver infraestrutura:
+--   1. Um Postgres com o schema completo do InvTec até
+--      20261008130000_fix_is_valid_cpf_ambiguous_v_i.sql aplicado.
+--   2. Aplicar 20261014100000 (3A.4) e 20261019120000 (esta RPC) nessa
+--      ordem.
+--   3. Pelo menos 3 patrimônios de teste cadastrados (ver placeholders
+--      <uuid_A>/<uuid_B>/<uuid_C> abaixo) e 3 perfis de teste (um ADMIN,
+--      um GESTOR ou OPERADOR sem a nova permissão, autenticados via
+--      sessões reais do PostgREST/GoTrue — nunca psql direto como dono do
+--      banco quando o teste depende de auth.uid()).
+--   4. Cada bloco usa begin/rollback — nunca grava nada permanentemente,
+--      mesmo rodado com sucesso. Ainda assim: só rodar num projeto de
+--      TESTE, nunca em produção (mesma ressalva de
+--      patrimonio_tombamento_historico_checks.sql).
+--
+-- Convenção de asserção (mesmo estilo usado informalmente nos comentários
+-- de patrimonio_tombamento_historico_checks.sql, agora como código
+-- executável): cada cenário termina com um `do $$ ... raise exception
+-- 'TESTE FALHOU: ...' ... $$` que só dispara se o resultado observado
+-- divergir do esperado — um bloco que rodar sem erro = passou.
+
+-- =============================================================================
+-- CENÁRIO 1 — Importação de histórico válido
+-- =============================================================================
+-- begin;
+--   select importar_historico_tombamento(
+--     p_patrimonio_id := '<uuid_A>',          -- numero_patrimonio atual = '504373'
+--     p_numero_atual_esperado := '504373',
+--     p_numero_anterior := '0777386',
+--     p_observacao := 'TESTE 1 — candidato Fase 2, linha 2 de candidatos_historico_tombamento.csv'
+--   );
+--
+--   do $$
+--   declare v_qtd int; v_row record;
+--   begin
+--     select count(*) into v_qtd from patrimonio_tombamentos_historico
+--       where patrimonio_id = '<uuid_A>' and origem = 'IMPORTACAO_PLANILHA';
+--     if v_qtd <> 1 then
+--       raise exception 'TESTE FALHOU (cenário 1): esperado 1 linha, encontrado %', v_qtd;
+--     end if;
+--
+--     select * into v_row from patrimonio_tombamentos_historico
+--       where patrimonio_id = '<uuid_A>' and origem = 'IMPORTACAO_PLANILHA';
+--     if v_row.numero_anterior <> '0777386' then
+--       raise exception 'TESTE FALHOU (cenário 1): numero_anterior esperado 0777386, obtido %', v_row.numero_anterior;
+--     end if;
+--     if v_row.numero_anterior_normalizado <> '777386' then
+--       raise exception 'TESTE FALHOU (cenário 1): normalizado esperado 777386, obtido %', v_row.numero_anterior_normalizado;
+--     end if;
+--     if v_row.numero_novo <> '504373' then
+--       raise exception 'TESTE FALHOU (cenário 1): numero_novo deveria ser o atual inalterado (504373), obtido %', v_row.numero_novo;
+--     end if;
+--     if v_row.data_efetiva_alteracao is not null then
+--       raise exception 'TESTE FALHOU (cenário 1): data_efetiva_alteracao deveria ser NULL (só MANUAL usa "agora")';
+--     end if;
+--     if v_row.registrado_por is null then
+--       raise exception 'TESTE FALHOU (cenário 1): registrado_por nunca pode ser NULL para IMPORTACAO_PLANILHA';
+--     end if;
+--   end $$;
+--
+--   -- confirma que o tombamento ATUAL do patrimônio NUNCA foi tocado
+--   do $$
+--   declare v_numero_atual text;
+--   begin
+--     select numero_patrimonio into v_numero_atual from patrimonios where id = '<uuid_A>';
+--     if v_numero_atual <> '504373' then
+--       raise exception 'TESTE FALHOU (cenário 1): numero_patrimonio do bem foi alterado para %, nunca deveria mudar', v_numero_atual;
+--     end if;
+--   end $$;
+-- rollback;
+
+-- =============================================================================
+-- CENÁRIO 2 — Reimportação do MESMO par (idempotência, sem corrida)
+-- =============================================================================
+-- begin;
+--   select importar_historico_tombamento('<uuid_A>', '504373', '0777386', 'TESTE 2 — primeira chamada');
+--   select importar_historico_tombamento('<uuid_A>', '504373', '0777386', 'TESTE 2 — segunda chamada, mesmo par') as segunda_chamada;
+--
+--   do $$
+--   declare v_qtd int;
+--   begin
+--     select count(*) into v_qtd from patrimonio_tombamentos_historico
+--       where patrimonio_id = '<uuid_A>' and numero_anterior_normalizado = '777386' and origem = 'IMPORTACAO_PLANILHA';
+--     if v_qtd <> 1 then
+--       raise exception 'TESTE FALHOU (cenário 2): esperado continuar com 1 linha após reenvio, encontrado %', v_qtd;
+--     end if;
+--   end $$;
+-- rollback;
+
+-- =============================================================================
+-- CENÁRIO 3 — Tombamento anterior pertencente a OUTRO patrimônio (conflito)
+-- =============================================================================
+-- begin;
+--   -- supondo <uuid_B> com numero_patrimonio = '700000'; tentamos importar
+--   -- para <uuid_A> um "anterior" que já é o ATUAL de B.
+--   select importar_historico_tombamento('<uuid_A>', '504373', '700000', 'TESTE 3 — deve falhar');
+--   -- esperado: erro, nunca sucesso. O bloco abaixo só roda se a RPC
+--   -- (incorretamente) não tiver lançado exceção — nesse caso o teste já
+--   -- falhou por si só (a ausência de erro é a falha).
+--   do $$ begin
+--     raise exception 'TESTE FALHOU (cenário 3): deveria ter lançado 23505 e não lançou';
+--   end $$;
+-- rollback;
+-- -- Verificação adicional (rollback automático acima já desfez tudo —
+-- -- nova transação só para confirmar ausência de efeito colateral):
+-- do $$
+-- declare v_qtd int;
+-- begin
+--   select count(*) into v_qtd from patrimonio_tombamentos_historico where patrimonio_id = '<uuid_A>';
+--   if v_qtd <> 0 then
+--     raise exception 'TESTE FALHOU (cenário 3 - rollback): esperado 0 linhas para <uuid_A> depois do rollback, encontrado %', v_qtd;
+--   end if;
+-- end $$;
+
+-- =============================================================================
+-- CENÁRIO 4 — Usuário SEM permissão patrimonio.import_historico
+-- =============================================================================
+-- -- Autenticar como um usuário GESTOR (tem patrimonio.edit, mas NÃO
+-- -- patrimonio.import_historico — só ADMIN tem por padrão) e rodar:
+-- select importar_historico_tombamento('<uuid_A>', '504373', '0777386', 'TESTE 4 — deve falhar com 42501');
+-- -- esperado: erro 'Usuário sem permissão para importar histórico de
+-- -- tombamento', errcode 42501.
+
+-- =============================================================================
+-- CENÁRIO 5 — Usuário ADMIN autorizado (caminho feliz, via sessão real)
+-- =============================================================================
+-- -- Autenticar como ADMIN de teste (nunca psql direto como dono do banco —
+-- -- precisa de auth.uid() real) e repetir o cenário 1 — esperado: sucesso,
+-- -- registrado_por = o uuid do ADMIN autenticado (nunca NULL, nunca outro
+-- -- usuário).
+
+-- =============================================================================
+-- CENÁRIO 6 — Patrimônio inexistente
+-- =============================================================================
+-- begin;
+--   select importar_historico_tombamento(
+--     '00000000-0000-0000-0000-000000000000', '999999', '888888', 'TESTE 6'
+--   );
+--   -- esperado: erro 'Patrimônio ... não encontrado', errcode P0002.
+-- rollback;
+
+-- =============================================================================
+-- CENÁRIO 7 — Tombamento atual DIVERGENTE do real (defesa contra CSV desatualizado)
+-- =============================================================================
+-- begin;
+--   -- <uuid_A> tem numero_patrimonio real = '504373' — informamos um
+--   -- "esperado" errado de propósito.
+--   select importar_historico_tombamento('<uuid_A>', '999999', '0777386', 'TESTE 7');
+--   -- esperado: erro 'Tombamento atual esperado (999999) não corresponde
+--   -- ao valor real do patrimônio ... (504373)', errcode P0001.
+-- rollback;
+
+-- =============================================================================
+-- CENÁRIO 8 — Concorrência entre importações (PRECISA de duas sessões/
+-- conexões simultâneas — mesma limitação já documentada em
+-- patrimonio_tombamento_historico_checks.sql, blocos 18/19)
+-- =============================================================================
+-- -- 8a) Mesma patrimônio+par, duas sessões (corrida de REIMPORTAÇÃO):
+-- -- Sessão 1:
+-- begin;
+--   select importar_historico_tombamento('<uuid_A>', '504373', '0777386', 'TESTE 8a — sessão 1');
+--   -- NÃO comite ainda.
+-- -- Sessão 2 (outra conexão, ao mesmo tempo):
+-- begin;
+--   select importar_historico_tombamento('<uuid_A>', '504373', '0777386', 'TESTE 8a — sessão 2');
+--   -- esperado: Sessão 2 FICA BLOQUEADA no advisory lock da chave '777386'
+--   -- até a Sessão 1 terminar.
+-- -- Sessão 1: commit;
+--   -- Sessão 2 destrava e devolve a MESMA linha da Sessão 1 (idempotência
+--   -- via índice único + captura de unique_violation) — nunca duplica,
+--   -- nunca lança erro para o chamador.
+-- rollback; -- (sessão 2 — ou commit, tanto faz: nada novo foi gravado)
+--
+-- -- 8b) Patrimônios DIFERENTES disputando o MESMO "anterior" (conflito
+-- -- cruzado — nunca ambos com sucesso):
+-- -- Sessão 1:
+-- begin;
+--   select importar_historico_tombamento('<uuid_A>', '504373', '600000', 'TESTE 8b — sessão 1');
+--   -- NÃO comite ainda.
+-- -- Sessão 2 (outra conexão, <uuid_B> diferente de <uuid_A>):
+-- begin;
+--   select importar_historico_tombamento('<uuid_B>', '<numero_atual_de_B>', '600000', 'TESTE 8b — sessão 2');
+--   -- esperado: Sessão 2 bloqueia no mesmo advisory lock ('600000'); depois
+--   -- que a Sessão 1 comitar, Sessão 2 FALHA com 23505 ('já esteve
+--   -- associado a outro patrimônio no histórico') — nunca as duas com
+--   -- sucesso.
+-- rollback; -- (sessão 2, depois de ver o erro)
+-- -- Sessão 1: rollback; (desfaz o teste)
+
+-- =============================================================================
+-- CENÁRIO 9 — Alteração de tombamento DEPOIS de já existir histórico
+-- IMPORTACAO_PLANILHA para o mesmo bem (interação entre as duas triggers
+-- da 3A.4 e a nova RPC — nunca devem interferir uma na outra)
+-- =============================================================================
+-- begin;
+--   select importar_historico_tombamento('<uuid_A>', '504373', '0777386', 'TESTE 9 — histórico importado primeiro');
+--
+--   -- Agora uma troca REAL via RPC já existente (3A.4) — nunca deveria ser
+--   -- bloqueada pelo histórico recém-importado do MESMO bem.
+--   select alterar_tombamento_patrimonio('<uuid_A>', '504999', 'TESTE 9 — troca manual depois da importação');
+--
+--   do $$
+--   declare v_qtd_total int; v_qtd_manual int; v_qtd_import int;
+--   begin
+--     select count(*) into v_qtd_total from patrimonio_tombamentos_historico where patrimonio_id = '<uuid_A>';
+--     select count(*) into v_qtd_manual from patrimonio_tombamentos_historico where patrimonio_id = '<uuid_A>' and origem = 'MANUAL';
+--     select count(*) into v_qtd_import from patrimonio_tombamentos_historico where patrimonio_id = '<uuid_A>' and origem = 'IMPORTACAO_PLANILHA';
+--     if v_qtd_total <> 2 then
+--       raise exception 'TESTE FALHOU (cenário 9): esperado 2 linhas (1 import + 1 manual), encontrado %', v_qtd_total;
+--     end if;
+--     if v_qtd_manual <> 1 or v_qtd_import <> 1 then
+--       raise exception 'TESTE FALHOU (cenário 9): esperado exatamente 1 de cada origem, obtido manual=% import=%', v_qtd_manual, v_qtd_import;
+--     end if;
+--   end $$;
+-- rollback;
+
+-- =============================================================================
+-- CENÁRIO 10 — Falhas resultam em ROLLBACK completo (nunca escrita parcial)
+-- =============================================================================
+-- begin;
+--   -- Estado ANTES
+--   do $$ declare v_antes int; begin
+--     select count(*) into v_antes from patrimonio_tombamentos_historico;
+--     -- guardar v_antes não é possível entre blocos do$$ isolados sem uma
+--     -- tabela — por isso este cenário compara com uma contagem global
+--     -- ESPERADA (0, num banco de teste limpo) em vez de "antes/depois".
+--     if v_antes <> 0 then
+--       raise exception 'Pré-condição do cenário 10 não atendida: banco de teste não está limpo (% linhas existentes)', v_antes;
+--     end if;
+--   end $$;
+--
+--   -- Tentativa que DEVE falhar (patrimônio inexistente — mesmo cenário 6)
+--   begin
+--     select importar_historico_tombamento(
+--       '00000000-0000-0000-0000-000000000000', '999999', '888888', 'TESTE 10'
+--     );
+--   exception when others then
+--     raise notice 'Falha esperada capturada: %', sqlerrm;
+--   end;
+--
+--   do $$ declare v_depois int; begin
+--     select count(*) into v_depois from patrimonio_tombamentos_historico;
+--     if v_depois <> 0 then
+--       raise exception 'TESTE FALHOU (cenário 10): esperado 0 linhas depois de uma falha, encontrado % — escrita parcial!', v_depois;
+--     end if;
+--   end $$;
+-- rollback;
+
+-- =============================================================================
+-- RESUMO DE STATUS (preenchido manualmente depois de rodar de verdade —
+-- hoje, todas as linhas abaixo são "PENDENTE", nenhuma é "PASSOU")
+-- =============================================================================
+-- Cenário 1  (importação válida)............. PENDENTE — sem Postgres local
+-- Cenário 2  (reimportação idempotente)....... PENDENTE — sem Postgres local
+-- Cenário 3  (conflito com outro bem)......... PENDENTE — sem Postgres local
+-- Cenário 4  (sem permissão).................. PENDENTE — sem Postgres local
+-- Cenário 5  (ADMIN autorizado)............... PENDENTE — sem Postgres local
+-- Cenário 6  (patrimônio inexistente)......... PENDENTE — sem Postgres local
+-- Cenário 7  (tombamento atual divergente).... PENDENTE — sem Postgres local
+-- Cenário 8  (concorrência, 2 sessões)........ PENDENTE — sem Postgres local
+-- Cenário 9  (interação com trigger 3A.4)..... PENDENTE — sem Postgres local
+-- Cenário 10 (rollback completo em falha)..... PENDENTE — sem Postgres local

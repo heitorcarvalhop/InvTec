@@ -1,0 +1,85 @@
+-- InvTec - testes de integracao de public.ajustar_patrimonios_admin_lote
+-- (migration 20261110100000).
+--
+-- STATUS: este arquivo e apenas um roteiro manual. A execucao FUNCIONAL real (40 verificacoes, Postgres 17 isolado) esta em lote_functional_harness/ (README). ORIGINAL: PREPARADO, NUNCA EXECUTADO. Nenhum bloco abaixo foi rodado contra
+-- Postgres algum. NAO afirmar que "passaram" sem executa-los de verdade num
+-- Postgres/projeto Supabase de TESTE (nunca producao), com sessoes reais
+-- (auth.uid() depende do JWT) e todos os blocos dentro de begin/rollback.
+--
+-- Placeholders: <admin_jwt_sub>, <gestor_jwt_sub> (GESTOR com override de
+-- patrimonio.ajuste_direto), <setor_A>, <setor_B>, <loc_A1> (pertence a A),
+-- <loc_B1> (pertence a B), <pat_1>, <pat_2>, <pat_3> (em A) e <pat_fora> (nao
+-- selecionado, em A). Cada cenario termina com um bloco `do $$ ... $$` que
+-- so dispara `raise exception 'TESTE FALHOU: ...'` se o observado divergir.
+
+-- CENARIO 1 - auditoria por item (somente alterados)
+-- begin;
+--   -- <pat_3> ja esta em <setor_B>/<loc_B1>; <pat_1>,<pat_2> estao em <setor_A>.
+--   select public.ajustar_patrimonios_admin_lote(
+--     '[{"id":"<pat_1>"},{"id":"<pat_2>"},{"id":"<pat_3>"}]'::jsonb,
+--     true, '<setor_B>', true, '<loc_B1>', 'teste 1');
+--   do $$ declare v int; begin
+--     select count(*) into v from patrimonio_ajustes_diretos
+--       where patrimonio_id in ('<pat_1>','<pat_2>') and observacao like 'Ajuste em lote%';
+--     if v <> 2 then raise exception 'TESTE FALHOU (1): esperado 2 auditorias, obtido %', v; end if;
+--     select count(*) into v from patrimonio_ajustes_diretos where patrimonio_id = '<pat_3>'
+--       and observacao like 'Ajuste em lote%';
+--     if v <> 0 then raise exception 'TESTE FALHOU (1): item ja igual nao pode gerar auditoria'; end if;
+--   end $$;
+--   -- o retorno deve ter total=3, alterados=2, ignorados_ja_iguais=1.
+-- rollback;
+
+-- CENARIO 2 - tudo-ou-nada (um id inexistente aborta sem alterar nada)
+-- begin;
+--   do $$ begin
+--     perform public.ajustar_patrimonios_admin_lote(
+--       '[{"id":"<pat_1>"},{"id":"00000000-0000-0000-0000-000000000000"}]'::jsonb,
+--       true, '<setor_B>');
+--     raise exception 'TESTE FALHOU (2): deveria ter lancado P0002';
+--   exception when sqlstate 'P0002' then null; end $$;
+--   do $$ begin
+--     if (select setor_atual_id from patrimonios where id = '<pat_1>') <> '<setor_A>' then
+--       raise exception 'TESTE FALHOU (2): <pat_1> foi alterado apesar da falha';
+--     end if;
+--   end $$;
+--   -- Repetir com: ids duplicados, lote > 500, versao (atualizado_em) divergente,
+--   -- localizacao inativa/de outro setor: todos devem lancar P0001 e nao alterar nada.
+-- rollback;
+
+-- CENARIO 3 - consistencia gerencia x localizacao
+-- begin;
+--   do $$ begin
+--     perform public.ajustar_patrimonios_admin_lote(
+--       '[{"id":"<pat_1>"}]'::jsonb, true, '<setor_B>', true, '<loc_A1>');
+--     raise exception 'TESTE FALHOU (3): <loc_A1> nao pertence a <setor_B>';
+--   exception when sqlstate 'P0001' then null; end $$;
+--   -- So gerencia: localizacao de <pat_1> (em A) deve ficar NULL ao ir para B.
+--   select public.ajustar_patrimonios_admin_lote('[{"id":"<pat_1>"}]'::jsonb, true, '<setor_B>');
+--   do $$ begin
+--     if (select localizacao_atual_id from patrimonios where id = '<pat_1>') is not null then
+--       raise exception 'TESTE FALHOU (3): localizacao de outra gerencia nao foi limpa';
+--     end if;
+--   end $$;
+-- rollback;
+
+-- CENARIO 4 - nao selecionados intocados e sem efeitos colaterais
+-- begin;
+--   select public.ajustar_patrimonios_admin_lote('[{"id":"<pat_1>"}]'::jsonb, true, '<setor_B>');
+--   do $$ begin
+--     if (select setor_atual_id from patrimonios where id = '<pat_fora>') <> '<setor_A>' then
+--       raise exception 'TESTE FALHOU (4): patrimonio fora do lote foi alterado';
+--     end if;
+--     if exists (select 1 from movimentacoes where patrimonio_id = '<pat_1>'
+--                and criado_em > now() - interval '1 minute') then
+--       raise exception 'TESTE FALHOU (4): o ajuste em lote nao pode gerar movimentacao';
+--     end if;
+--   end $$;
+-- rollback;
+
+-- CENARIO 5 - dupla trava (executar como <gestor_jwt_sub>, mesmo com override)
+-- begin;
+--   do $$ begin
+--     perform public.ajustar_patrimonios_admin_lote('[{"id":"<pat_1>"}]'::jsonb, true, '<setor_B>');
+--     raise exception 'TESTE FALHOU (5): GESTOR com override nao pode executar';
+--   exception when sqlstate '42501' then null; end $$;
+-- rollback;

@@ -13,6 +13,7 @@ import '../../auth/presentation/current_permissions_controller.dart';
 import '../../movimentacoes/presentation/movimentacao_historico_providers.dart';
 import '../../movimentacoes/presentation/widgets/patrimonio_historico_unificado_timeline.dart';
 import '../domain/patrimonio_detalhe.dart';
+import '../posse/presentation/posse_section.dart';
 import 'patrimonio_detalhe_providers.dart';
 import 'widgets/patrimonio_edit_dialog.dart';
 import 'widgets/patrimonio_status_chip.dart';
@@ -228,6 +229,9 @@ class _Detalhe extends ConsumerWidget {
                   ),
               ],
             ),
+            // Posse OPERACIONAL (quem está com o equipamento) — independente
+            // de "Responsabilidade" (institucional, via movimentação).
+            PosseSection(detalhe: detalhe),
             _Section(
               title: 'Informações patrimoniais',
               icon: Icons.event_outlined,
@@ -281,6 +285,8 @@ class _Detalhe extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         _HistoricoTombamentoCard(patrimonioId: patrimonio.id),
+        const SizedBox(height: AppSpacing.lg),
+        PosseHistoricoCard(patrimonioId: patrimonio.id),
       ],
     );
   }

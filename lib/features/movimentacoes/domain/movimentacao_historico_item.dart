@@ -17,6 +17,8 @@ class MovimentacaoHistoricoItem {
     this.setorDestinoSigla,
     this.localizacaoOrigemNome,
     this.localizacaoDestinoNome,
+    this.localizacaoOrigemUnidade,
+    this.localizacaoDestinoUnidade,
     this.responsavelOrigem,
     this.responsavelDestino,
     this.motivo,
@@ -39,6 +41,9 @@ class MovimentacaoHistoricoItem {
       setorDestinoSigla: setorDestino?['sigla'] as String?,
       localizacaoOrigemNome: localizacaoOrigem?['nome'] as String?,
       localizacaoDestinoNome: localizacaoDestino?['nome'] as String?,
+      // Gerência dona de cada localização (embed aninhado `setores(nome, sigla)`).
+      localizacaoOrigemUnidade: gerenciaDaLocalizacao(localizacaoOrigem),
+      localizacaoDestinoUnidade: gerenciaDaLocalizacao(localizacaoDestino),
       responsavelOrigem: json['responsavel_origem'] as String?,
       responsavelDestino: json['responsavel_destino'] as String?,
       motivo: json['motivo'] as String?,
@@ -55,11 +60,23 @@ class MovimentacaoHistoricoItem {
   final String? setorDestinoSigla;
   final String? localizacaoOrigemNome;
   final String? localizacaoDestinoNome;
+
+  /// Sigla (ou nome) da gerência dona de cada localização. `null` quando o
+  /// dado não veio — o rótulo cai para só o nome, nunca bloqueia a tela.
+  final String? localizacaoOrigemUnidade;
+  final String? localizacaoDestinoUnidade;
   final String? responsavelOrigem;
   final String? responsavelDestino;
   final String? motivo;
   final String? observacao;
   final DateTime dataMovimentacao;
+
+  /// "NOME · GERÊNCIA" (ver [rotuloLocalComGerencia]): o mesmo nome de local existe
+  /// em gerências diferentes, então só o nome não identifica o local.
+  String? get localizacaoOrigemRotulo =>
+      rotuloLocalComGerencia(nome: localizacaoOrigemNome, gerencia: localizacaoOrigemUnidade);
+  String? get localizacaoDestinoRotulo =>
+      rotuloLocalComGerencia(nome: localizacaoDestinoNome, gerencia: localizacaoDestinoUnidade);
 
   /// texto COMPACTO de origem/destino: a sigla real do
   /// setor quando cadastrada, senão o nome completo. [setorOrigemNome]/

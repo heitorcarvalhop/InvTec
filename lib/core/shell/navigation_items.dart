@@ -48,6 +48,11 @@ const navigationItems = [
     icon: Icons.swap_horiz_outlined,
   ),
   NavigationItem(
+    route: '/inventario',
+    label: 'Inventário',
+    icon: Icons.fact_check_outlined,
+  ),
+  NavigationItem(
     route: '/setores',
     label: 'Setores',
     icon: Icons.apartment_outlined,

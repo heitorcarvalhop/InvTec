@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ (android:dataExtractionRules): mesma estratégia, para backup na
+     nuvem e para transferência entre aparelhos. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="inventario_conferencia/" />
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="inventario_conferencia/" />
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    </device-transfer>
+</data-extraction-rules>

@@ -201,8 +201,11 @@ class _DataRowState extends State<_DataRow> {
 }
 
 /// "Origem → Destino" numa única célula; cada lado usa a sigla cadastrada com
-/// o nome completo por tooltip (`SetorCompactText`), e a seta nunca some
-/// mesmo quando um dos lados é truncado.
+/// o nome completo por tooltip (`SetorCompactText`), e a seta nunca some.
+/// O nome longo quebra em até 3 linhas (e o tooltip cobre o que ainda assim
+/// não couber) e, quando existe, a localização aparece abaixo com a gerência
+/// dona ("NOME · GERÊNCIA") — o mesmo nome de local existe em gerências
+/// diferentes.
 class _OrigemDestinoCell extends StatelessWidget {
   const _OrigemDestinoCell({required this.item});
 
@@ -210,16 +213,13 @@ class _OrigemDestinoCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final estilo = AppTypography.body(context);
     return Row(
       children: [
         Flexible(
-          child: SetorCompactText(
+          child: _LadoCell(
             nome: item.setorOrigemNome,
             sigla: item.setorOrigemSigla,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: estilo,
+            localizacao: item.localizacaoOrigemRotulo,
           ),
         ),
         const Padding(
@@ -227,14 +227,50 @@ class _OrigemDestinoCell extends StatelessWidget {
           child: Icon(Icons.arrow_forward, size: 16),
         ),
         Flexible(
-          child: SetorCompactText(
+          child: _LadoCell(
             nome: item.setorDestinoNome,
             sigla: item.setorDestinoSigla,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: estilo,
+            localizacao: item.localizacaoDestinoRotulo,
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _LadoCell extends StatelessWidget {
+  const _LadoCell({required this.nome, required this.sigla, required this.localizacao});
+
+  final String? nome;
+  final String? sigla;
+  final String? localizacao;
+
+  @override
+  Widget build(BuildContext context) {
+    final localizacao = this.localizacao;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SetorCompactText(
+          nome: nome,
+          sigla: sigla,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          tooltipSempre: true,
+          style: AppTypography.body(context),
+        ),
+        if (localizacao != null)
+          Tooltip(
+            message: localizacao,
+            child: Text(
+              localizacao,
+              key: const ValueKey('movimentacao-localizacao'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.auxiliary(context),
+            ),
+          ),
       ],
     );
   }

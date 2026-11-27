@@ -1165,7 +1165,11 @@ class PatrimonioRepositorySupabase implements PatrimonioRepository {
       // `movimentacoes`, nunca ADMIN-only — só a escrita via RPC é).
       final rows = await _client
           .from('patrimonio_ajustes_diretos')
-          .select()
+          .select(
+            '*, '
+            'localizacao_anterior:localizacoes!localizacao_anterior_id(setores(nome, sigla)), '
+            'localizacao_novo:localizacoes!localizacao_novo_id(setores(nome, sigla))',
+          )
           .eq('patrimonio_id', patrimonioId)
           .order('realizado_em', ascending: false);
       return rows.map(AjusteDiretoPatrimonio.fromJson).toList();

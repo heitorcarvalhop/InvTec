@@ -97,6 +97,37 @@ void main() {
       expect(find.text('Ativo'), findsNWidgets(2));
     });
 
+    testWidgets(
+      'regressão: mostra todos os setores, mesmo acima de 1 página '
+      '(antes só os 50 primeiros apareciam)',
+      (tester) async {
+        const total = 250; // várias páginas (produção tem 62 > 50).
+        final setores = [
+          for (var i = 0; i < total; i++)
+            Setor(
+              id: 'id-$i',
+              nome: 'Setor ${i.toString().padLeft(3, '0')}',
+              ativo: true,
+              criadoEm: DateTime.now(),
+            ),
+        ];
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await _pumpSetoresPage(
+          tester,
+          perfil: ProfilePerfil.admin,
+          setorRepo: FakeSetorRepository(setores: setores),
+        );
+
+        expect(
+          find.text('Setor 249', skipOffstage: false),
+          findsOneWidget,
+          reason: 'o último setor precisa estar na lista',
+        );
+        expect(find.text('Ativo', skipOffstage: false), findsNWidgets(total));
+      },
+    );
+
     testWidgets('busca sem resultado mostra mensagem específica', (
       tester,
     ) async {

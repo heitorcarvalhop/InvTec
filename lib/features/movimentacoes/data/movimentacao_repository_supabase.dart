@@ -23,8 +23,8 @@ const _colunasListagem =
     'patrimonios(numero_patrimonio, tipos_patrimonio(nome)), '
     'setor_origem:setores!origem_id(nome, sigla), '
     'setor_destino:setores!destino_id(nome, sigla), '
-    'localizacao_origem:localizacoes!localizacao_origem_id(nome), '
-    'localizacao_destino:localizacoes!localizacao_destino_id(nome), '
+    'localizacao_origem:localizacoes!localizacao_origem_id(nome, setores(nome, sigla)), '
+    'localizacao_destino:localizacoes!localizacao_destino_id(nome, setores(nome, sigla)), '
     'autor:profiles!realizado_por(nome)';
 
 /// Tamanho de página usado para PAGINAR
@@ -270,8 +270,8 @@ class MovimentacaoRepositorySupabase implements MovimentacaoRepository {
             'id, tipo, data_movimentacao, responsavel_origem, responsavel_destino, motivo, observacao, '
             'setor_origem:setores!origem_id(nome, sigla), '
             'setor_destino:setores!destino_id(nome, sigla), '
-            'localizacao_origem:localizacoes!localizacao_origem_id(nome), '
-            'localizacao_destino:localizacoes!localizacao_destino_id(nome)',
+            'localizacao_origem:localizacoes!localizacao_origem_id(nome, setores(nome, sigla)), '
+            'localizacao_destino:localizacoes!localizacao_destino_id(nome, setores(nome, sigla))',
           )
           .eq('patrimonio_id', patrimonioId)
           .order('data_movimentacao', ascending: false)

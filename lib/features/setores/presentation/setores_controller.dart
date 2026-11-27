@@ -23,7 +23,29 @@ class SetoresController extends AsyncNotifier<List<Setor>> {
   Future<List<Setor>> build() async {
     ref.onDispose(() => _debounce?.cancel());
     final repository = ref.watch(setorRepositoryProvider);
-    return repository.listar(busca: _busca);
+    return _carregarTodos(repository);
+  }
+
+  /// Tamanho de cada página buscada ao repositório. Abaixo do limite de
+  /// linhas por requisição do PostgREST (1000 por padrão).
+  static const _tamanhoPagina = 100;
+
+  /// A tela não tem paginação: lê todas as páginas, para que nenhum setor
+  /// fique de fora (antes, só os 50 primeiros apareciam e o restante — de
+  /// "P" a "S" em ordem alfabética — sumia silenciosamente).
+  Future<List<Setor>> _carregarTodos(SetorRepository repository) async {
+    final todos = <Setor>[];
+    var offset = 0;
+    while (true) {
+      final pagina = await repository.listar(
+        busca: _busca,
+        limit: _tamanhoPagina,
+        offset: offset,
+      );
+      todos.addAll(pagina);
+      if (pagina.length < _tamanhoPagina) return todos;
+      offset += _tamanhoPagina;
+    }
   }
 
   /// Atualiza a busca após um pequeno atraso, para não disparar uma

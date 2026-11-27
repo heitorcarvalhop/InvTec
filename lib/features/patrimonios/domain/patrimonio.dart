@@ -57,6 +57,7 @@ class Patrimonio {
     required this.setorAtualId,
     this.localizacaoAtualId,
     this.responsavelAtual,
+    this.posseAtualNome,
     this.dataAquisicao,
     required this.dataCadastro,
     this.criadoPor,
@@ -77,6 +78,7 @@ class Patrimonio {
       setorAtualId: json['setor_atual_id'] as String,
       localizacaoAtualId: json['localizacao_atual_id'] as String?,
       responsavelAtual: json['responsavel_atual'] as String?,
+      posseAtualNome: json['posse_atual_nome'] as String?,
       dataAquisicao: json['data_aquisicao'] == null
           ? null
           : DateTime.parse(json['data_aquisicao'] as String),
@@ -98,6 +100,11 @@ class Patrimonio {
   final String setorAtualId;
   final String? localizacaoAtualId;
   final String? responsavelAtual;
+
+  /// Posse OPERACIONAL (quem está com o equipamento), texto livre. `null` =
+  /// "Posse não informada". NÃO é [responsavelAtual] (institucional, preso a
+  /// movimentação) — muda só por `alterar_posse_patrimonio`.
+  final String? posseAtualNome;
   final DateTime? dataAquisicao;
   final DateTime dataCadastro;
   final String? criadoPor;
@@ -128,6 +135,7 @@ class Patrimonio {
       setorAtualId: setorAtualId,
       localizacaoAtualId: localizacaoAtualId,
       responsavelAtual: responsavelAtual,
+      posseAtualNome: posseAtualNome,
       dataAquisicao: dataAquisicao ?? this.dataAquisicao,
       dataCadastro: dataCadastro,
       criadoPor: criadoPor,
