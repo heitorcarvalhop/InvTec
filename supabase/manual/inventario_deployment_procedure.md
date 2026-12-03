@@ -71,7 +71,7 @@ token (esperado 401) e outra com token de OPERADOR (esperado 403).
 Sem rollback automático. Manual: `inventario_rollback.sql` (apaga dados do inventário), depois esvaziar/excluir os 2 buckets no painel e
 remover a Edge Function.
 
-## Complemento — integridade do resultado congelado (migration `20261126100000`, PREPARADA, NÃO APLICADA)
+## Complemento — integridade do resultado congelado (migration `20261126100000`, **APLICADA em produção**; ver `implantacao/M2_LEIA-ME.md`)
 Migration aditiva posterior ao passo 12, com procedimento, pré/pós-checagem e rollback próprios:
 `inventario_integridade_resultado_procedimento.md`, `inventario_integridade_resultado_checks.sql` e `inventario_integridade_resultado_rollback.sql`.
 Só aplicar com autorização expressa e **antes** de publicar a versão do app que mostra o indicador de integridade (ordem inversa no rollback).

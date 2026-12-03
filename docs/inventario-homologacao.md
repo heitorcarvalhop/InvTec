@@ -1,5 +1,9 @@
 # Inventário — homologação (Fase 6B.1)
 
+> **Atualização 2026-12-03:** foi concluída em produção a homologação **documental** (geração, assinatura, download e aprovação de PDF; geração, assinatura e
+> download de JSON e TXT) — ver `supabase/manual/implantacao/M2_LEIA-ME.md`. **O módulo como um todo continua não homologado**: interface Android/Windows,
+> scanner, armazenamento offline em aparelho, evidências e `CADERNO_EVIDENCIAS` seguem pendentes. O restante deste documento é o registro anterior.
+
 > **Estado real: o módulo de Inventário NÃO está homologado.** A integração Flutter ↔ Supabase nunca foi
 > exercitada contra um serviço real, o armazenamento local cifrado não foi testado num aparelho, e o scanner
 > não foi testado com hardware. Os números abaixo estão separados por CATEGORIA e não se somam para "homologado".

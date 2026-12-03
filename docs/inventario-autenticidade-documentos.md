@@ -1,5 +1,10 @@
 # Inventário — autenticidade dos documentos (dossiê canônico + geração no servidor)
 
+> **Atualização 2026-12-03:** as migrations `20261126100000`, `20261127100000`, `20261128100000` (M1) e `20261128110000` (M2) estão **aplicadas em produção**, a
+> Edge Function (v3) está **publicada** com a chave `edge-2026-1`, e a homologação documental de PDF, JSON e TXT foi **concluída**. Ressalvas e estado:
+> `supabase/manual/implantacao/M2_LEIA-ME.md`. Os trechos abaixo que dizem "não implantado", "não aplicadas", "bloqueada" ou "só a v1" são o registro
+> anterior à implantação. Continuam válidos o desenho e os limites de confiança (chave de serviço, dono do banco, bugs do gerador).
+
 **Status: implementado e testado LOCALMENTE. NADA foi implantado.** Produção não foi tocada; as migrations `20261126100000`,
 `20261127100000`, `20261128100000` e `20261128110000` (assinatura RSA, seção 10) **não estão aplicadas** em produção; a Edge Function nova **não foi publicada**; nenhum aplicativo foi publicado;
 a campanha TESTE-GETEC-2026-01 não foi alterada; nada foi commitado.
@@ -86,7 +91,7 @@ A medição real no runtime Edge continua obrigatória antes de liberar campanha
 6. Aprovação continua **interna** (não é assinatura eletrônica nem homologação externa).
 7. `inventario.view` lê o dossiê e os documentos de **todas** as campanhas (não há escopo por campanha/gerência) — limitação anterior mantida.
 8. Resultados finalizados **antes** da migration não têm dossiê e não geram documento oficial (em produção há 0 resultados/documentos/aprovações).
-9. O aplicativo mostra o aviso "PENDENTE: gerador oficial ainda não homologado" até a homologação.
+9. (Resolvido em 2026-12-03) O aviso "PENDENTE: gerador oficial ainda não homologado" foi retirado da aba Documentos após a homologação.
 
 ## 6. Impacto nos quatro tipos de documento
 | Tipo | Antes | Agora |

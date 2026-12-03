@@ -1,5 +1,9 @@
 # Módulo de Inventário Patrimonial — andamento
 
+> **Atualização 2026-12-03:** o status abaixo é histórico. O esquema do Inventário está em produção, incluindo `20261126100000` a `20261128110000`; a
+> homologação **documental** (PDF, JSON, TXT) foi concluída. O fluxo pela interface (Android/Windows), o scanner/offline em aparelho e o caderno de evidências
+> **não** foram homologados. Ver `supabase/manual/implantacao/M2_LEIA-ME.md`.
+
 **Status:** Fases 1 a 5 (banco) preparadas e testadas localmente. NADA aplicado em produção.
 Aplicação futura, nesta ordem: `20261117100000_add_inventario_fundacao.sql`,
 `20261117110000_add_inventario_bloqueio.sql`, `20261118100000_add_inventario_conferencia.sql`,

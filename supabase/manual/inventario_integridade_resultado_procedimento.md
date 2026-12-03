@@ -1,5 +1,8 @@
 # InvTec — Inventário: integridade do resultado congelado (migration `20261126100000`)
 
+> **Atualização 2026-12-03:** a migration `20261126100000` foi **aplicada em produção** (pacote `implantacao/M26_*`), seguida de M27, M1 e M2. O texto abaixo é o
+> registro anterior à aplicação. A reversão descrita aqui **não** deve ser usada agora: há resultado e documentos oficiais emitidos.
+
 **Estado:** preparada e validada **apenas no PostgreSQL local descartável**. **Nada foi aplicado** no Supabase de produção nem em
 outro ambiente. A implantação só ocorre depois de revisão e autorização expressa, **separada** desta preparação.
 

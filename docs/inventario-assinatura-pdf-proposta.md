@@ -1,5 +1,8 @@
 # Inventário — proposta técnica: assinatura do PDF oficial (caso S28)
 
+> **Atualização 2026-12-03:** a solução B′ está **implantada em produção** (M1, M2, Edge Function v3, chave `edge-2026-1`) e homologada para PDF, JSON e TXT.
+> Ver `supabase/manual/implantacao/M2_LEIA-ME.md`. O texto abaixo é o registro da proposta.
+
 **Status: B′ IMPLEMENTADA E TESTADA LOCALMENTE (autorizada pelo usuário apenas para o ambiente local).** Migrations
 `20261128100000` (M1) e `20261128110000` (M2), `assinatura.ts` e a integração em `index.ts` existem no repositório e passam nas suítes
 locais (156 PASS autenticidade, 16 PASS verificador RSA, 25 PASS rollback/idempotência; detalhes e riscos remanescentes em

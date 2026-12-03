@@ -77,6 +77,8 @@ local_test_data/
 # ignorado, de forma específica:
 # - estado local da CLI (cache de versão/projeto, linkagem, branches)
 supabase/.temp/
+# estado da CLI criado quando ela é executada a partir de uma subpasta (ex.: supabase/manual/implantacao)
+**/supabase/.temp/
 supabase/.branches/
 supabase/.env*
 supabase/functions/**/.env*

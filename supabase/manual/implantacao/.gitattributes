@@ -1,0 +1,3 @@
+# Pacotes de implantacao: os SHA-256 registrados nos LEIA-ME valem para os bytes em LF.
+# Sem esta regra, core.autocrlf=true converteria para CRLF no checkout.
+* text eol=lf
