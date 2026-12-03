@@ -83,6 +83,13 @@ const _consRotulo = {'BOM': 'Bom', 'REGULAR': 'Regular', 'RUIM': 'Ruim', 'POSSIV
 const _faseRotulo = {'ANTERIOR_AO_INVENTARIO': 'Anterior ao inventário', 'DURANTE_CAMPANHA': 'Durante a campanha', 'POSTERIOR_A_FINALIZACAO': 'Posterior à finalização'};
 const _statusPat = {'DISPONIVEL': 'Disponível', 'EM_USO': 'Em uso', 'EMPRESTADO': 'Emprestado', 'EM_MANUTENCAO': 'Em manutenção', 'BAIXADO': 'Baixado'};
 
+// Mesmos rótulos do relatório, reaproveitados pela planilha Excel (uma só fonte de tradução dos códigos).
+const rotulosResultado = _resultadoRotulo;
+const rotulosDivergenciaTipo = _divTipo;
+const rotulosDivergenciaStatus = _divStatus;
+const rotulosConservacao = _consRotulo;
+const rotulosStatusPatrimonio = _statusPat;
+
 const _secoes = <(String, String)>[
   ('ident', '1. Identificação e metodologia'),
   ('resumo', '2. Resumo executivo'),

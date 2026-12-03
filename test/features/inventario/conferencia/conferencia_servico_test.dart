@@ -102,7 +102,7 @@ void main() {
     test('tombamento exato: zeros à esquerda e alfanumérico preservados no armazenamento E no envio', () async {
       final svc = novo();
       final s = await abrir(svc);
-      final a = await svc.registrarLeitura(sessaoId: s.id, tombamento: '  00045872 ');
+      final a = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: '  00045872 ');
       final b = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'AB-12x', metodo: 'MANUAL');
       expect(a.tombamento, '00045872');
       expect(b.tombamento, 'AB-12x'); // sem upper/lower, sem remover zeros
@@ -114,9 +114,9 @@ void main() {
     test('leitura vazia é recusada; campos do envio seguem o contrato (versão do escopo, local, horário original)', () async {
       final svc = novo();
       final s = await abrir(svc);
-      await expectLater(svc.registrarLeitura(sessaoId: s.id, tombamento: '   '), throwsA(isA<AppException>()));
+      await expectLater(svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: '   '), throwsA(isA<AppException>()));
       agora = DateTime.utc(2026, 11, 20, 10, 5, 30);
-      final l = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1', observacao: ' caixa amassada ');
+      final l = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1', observacao: ' caixa amassada ');
       agora = DateTime.utc(2026, 11, 20, 18); // enviada horas depois (offline)
       await svc.sincronizar(s.id, forcar: true);
       final j = repo.lotesEnviados.single.single.toJson();
@@ -130,8 +130,8 @@ void main() {
     test('cada conferência deliberada tem UUID próprio; reenvio mantém o UUID', () async {
       final svc = novo();
       final s = await abrir(svc);
-      final l1 = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
-      final l2 = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1'); // nova conferência deliberada
+      final l1 = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
+      final l2 = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1'); // nova conferência deliberada
       expect(l1.id, isNot(l2.id));
       repo.erroEnvio = const SemConexaoException('sem rede');
       await svc.sincronizar(s.id);
@@ -150,18 +150,18 @@ void main() {
         id: 'i2', nome: 'Obrig', exercicio: 2026, identificacao: 'I', setorId: 's', periodoInicio: null, periodoFim: null, dataReferencia: null,
         status: 'EM_ANDAMENTO', criteriosStatus: const ['DISPONIVEL'], versaoEscopoAtual: 1, politicaFotos: 'OPCIONAIS',
         politicaConservacao: 'OBRIGATORIA', politicaAprovacao: 'PERMITE_AUTOAPROVACAO', criadoEm: null));
-      await expectLater(svc.registrarLeitura(sessaoId: obrig.id, tombamento: 'T1'), throwsA(isA<ConservacaoPendenteException>()));
-      await expectLater(svc.registrarLeitura(sessaoId: obrig.id, tombamento: 'T1', estadoConservacao: 'NAO_AVALIADO'), throwsA(isA<ConservacaoPendenteException>()));
-      await expectLater(svc.registrarLeitura(sessaoId: obrig.id, tombamento: 'T1', estadoConservacao: 'EXCELENTE'), throwsA(isA<AppException>()));
-      final ok = await svc.registrarLeitura(sessaoId: obrig.id, tombamento: 'T1', estadoConservacao: 'REGULAR');
+      await expectLater(svc.registrarLeitura(metodo: 'MANUAL', sessaoId: obrig.id, tombamento: 'T1'), throwsA(isA<ConservacaoPendenteException>()));
+      await expectLater(svc.registrarLeitura(metodo: 'MANUAL', sessaoId: obrig.id, tombamento: 'T1', estadoConservacao: 'NAO_AVALIADO'), throwsA(isA<ConservacaoPendenteException>()));
+      await expectLater(svc.registrarLeitura(metodo: 'MANUAL', sessaoId: obrig.id, tombamento: 'T1', estadoConservacao: 'EXCELENTE'), throwsA(isA<AppException>()));
+      final ok = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: obrig.id, tombamento: 'T1', estadoConservacao: 'REGULAR');
       expect(ok.estadoConservacao, 'REGULAR');
 
       final just = await abrir(svc, inv: Inventario(
         id: 'i3', nome: 'Just', exercicio: 2026, identificacao: 'I', setorId: 's', periodoInicio: null, periodoFim: null, dataReferencia: null,
         status: 'EM_ANDAMENTO', criteriosStatus: const ['DISPONIVEL'], versaoEscopoAtual: 1, politicaFotos: 'OPCIONAIS',
         politicaConservacao: 'NAO_AVALIADO_COM_JUSTIFICATIVA', politicaAprovacao: 'PERMITE_AUTOAPROVACAO', criadoEm: null));
-      await expectLater(svc.registrarLeitura(sessaoId: just.id, tombamento: 'T1', estadoConservacao: 'NAO_AVALIADO'), throwsA(isA<ConservacaoPendenteException>()));
-      expect((await svc.registrarLeitura(sessaoId: just.id, tombamento: 'T1', estadoConservacao: 'NAO_AVALIADO', justificativaConservacao: 'sem acesso ao equipamento')).estadoConservacao, 'NAO_AVALIADO');
+      await expectLater(svc.registrarLeitura(metodo: 'MANUAL', sessaoId: just.id, tombamento: 'T1', estadoConservacao: 'NAO_AVALIADO'), throwsA(isA<ConservacaoPendenteException>()));
+      expect((await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: just.id, tombamento: 'T1', estadoConservacao: 'NAO_AVALIADO', justificativaConservacao: 'sem acesso ao equipamento')).estadoConservacao, 'NAO_AVALIADO');
     });
   });
 
@@ -169,7 +169,7 @@ void main() {
     test('automático: leitura nasce "aguardando envio"; só vira confirmada depois do servidor', () async {
       final svc = novo();
       final s = await abrir(svc);
-      final l = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      final l = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       expect(l.estado, EstadoLeitura.aguardandoEnvio);
       expect((await svc.contagem(s.id)).confirmadas, 0); // no aparelho ≠ oficial
       final r = await svc.sincronizar(s.id);
@@ -181,7 +181,7 @@ void main() {
     test('reservado: NADA é enviado sozinho; seleção parcial envia só as escolhidas e mantém o resto', () async {
       final svc = novo();
       final s = await abrir(svc, envio: 'RESERVADO');
-      final l = [for (var i = 1; i <= 4; i++) await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T$i')];
+      final l = [for (var i = 1; i <= 4; i++) await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T$i')];
       expect(l.every((x) => x.estado == EstadoLeitura.reservada), isTrue);
       final auto = await svc.sincronizar(s.id); // sem seleção: reservadas NÃO saem
       expect(auto.enviadas, 0);
@@ -200,8 +200,8 @@ void main() {
     test('reservado: editar observação e remover leitura equivocada ANTES de enviar', () async {
       final svc = novo();
       final s = await abrir(svc, envio: 'RESERVADO');
-      final a = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
-      final b = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'ERRADO');
+      final a = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
+      final b = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'ERRADO');
       await svc.editarLeitura(a.id, sessaoId: s.id, observacao: 'riscado');
       await svc.removerLeitura(s.id, b.id);
       final ls = await svc.leituras(s.id);
@@ -214,7 +214,7 @@ void main() {
     test('leitura aceita NÃO pode ser removida nem editada localmente (anulação é administrativa)', () async {
       final svc = novo();
       final s = await abrir(svc);
-      final l = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      final l = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       await svc.sincronizar(s.id);
       await expectLater(svc.removerLeitura(s.id, l.id), throwsA(isA<AppException>().having((e) => e.message, 'm', contains('anulá-la'))));
       await expectLater(svc.editarLeitura(l.id, sessaoId: s.id, observacao: 'x'), throwsA(isA<AppException>()));
@@ -226,7 +226,7 @@ void main() {
     test('falha de conexão: leitura volta à fila, conta a tentativa, aguarda backoff e reenvia com o MESMO UUID', () async {
       final svc = novo();
       final s = await abrir(svc);
-      final l = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      final l = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.erroEnvio = const SemConexaoException('sem rede');
       final r1 = await svc.sincronizar(s.id);
       expect(r1.falhaRede, isTrue);
@@ -249,7 +249,7 @@ void main() {
     test('backoff cresce e respeita o teto', () async {
       final svc = novo();
       final s = await abrir(svc);
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.erroEnvio = const SemConexaoException('x');
       final esperas = <Duration>[];
       for (var i = 0; i < 9; i++) {
@@ -264,7 +264,7 @@ void main() {
     test('resposta perdida (servidor gravou, rede caiu): o reenvio volta DUPLICADA e não contamos duas vezes', () async {
       final svc = novo();
       final s = await abrir(svc);
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.perderRespostaNoProximoEnvio = true;
       final r1 = await svc.sincronizar(s.id);
       expect(r1.falhaRede, isTrue);
@@ -281,7 +281,7 @@ void main() {
     test('item "aguardando" que já foi tentado NÃO pode ser removido (pode ter chegado)', () async {
       final svc = novo();
       final s = await abrir(svc);
-      final l = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      final l = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.erroEnvio = const SemConexaoException('x');
       await svc.sincronizar(s.id);
       await expectLater(svc.removerLeitura(s.id, l.id), throwsA(isA<AppException>().having((e) => e.message, 'm', contains('pode ter chegado'))));
@@ -290,7 +290,7 @@ void main() {
     test('app fecha durante o envio: item "enviando" volta à fila ao reiniciar, UUID preservado', () async {
       final svc = novo();
       final s = await abrir(svc);
-      final l = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      final l = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.bloqueioEnvio = Completer<void>(); // envio "pendurado"
       final futuro = svc.sincronizar(s.id);
       // espera ATIVA (sem depender de tempo fixo, que é frágil sob carga)
@@ -318,9 +318,9 @@ void main() {
           : ResultadoEnvioItem(id: l.id, status: 'ACEITA', resultado: 'ENCONTRADO', aceite: 'CONTABILIZAVEL');
       final svc = novo();
       final s = await abrir(svc);
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
-      final ruim = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'RUIM');
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T3');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
+      final ruim = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'RUIM');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T3');
       final r = await svc.sincronizar(s.id);
       expect((r.aceitas, r.rejeitadas), (2, 1));
       final r2 = (await svc.leituras(s.id)).firstWhere((x) => x.id == ruim.id);
@@ -340,7 +340,7 @@ void main() {
       final svc = novo();
       final s = await abrir(svc);
       for (var i = 0; i < 1200; i++) {
-        await svc.registrarLeitura(sessaoId: s.id, tombamento: 'L$i');
+        await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'L$i');
       }
       final r = await svc.sincronizar(s.id);
       expect(repo.lotesEnviados.map((l) => l.length), [500, 500, 200]);
@@ -351,7 +351,7 @@ void main() {
     test('duas sincronizações simultâneas na mesma sessão: a segunda não duplica o envio', () async {
       final svc = novo();
       final s = await abrir(svc);
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.bloqueioEnvio = Completer<void>();
       final a = svc.sincronizar(s.id);
       await Future<void>.delayed(const Duration(milliseconds: 30));
@@ -367,7 +367,7 @@ void main() {
     test('campanha SUSPENSA: dados mantidos, envio adiado, tentativa devolvida; depois de retomada envia', () async {
       final svc = novo();
       final s = await abrir(svc);
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.erroEnvio = const InventarioSuspensoException('suspenso');
       final r = await svc.sincronizar(s.id);
       expect(r.campanhaSuspensa, isTrue);
@@ -387,7 +387,7 @@ void main() {
       repo.respostaItem = (l) => ResultadoEnvioItem(id: l.id, status: 'ACEITA', resultado: 'ENCONTRADO', aceite: 'EVIDENCIA_POSTERIOR', patrimonioId: 'p');
       final svc = novo();
       final s = await abrir(svc);
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       final r = await svc.sincronizar(s.id);
       expect((r.aceitas, r.evidenciasPosteriores), (0, 1));
       final l = (await svc.leituras(s.id)).single;
@@ -400,7 +400,7 @@ void main() {
     test('sem permissão (removido da equipe): envio bloqueado com mensagem, dados preservados', () async {
       final svc = novo();
       final s = await abrir(svc);
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.erroEnvio = const AcessoInsuficienteException('Sem permissão para conferir neste inventário');
       final r = await svc.sincronizar(s.id);
       expect(r.semPermissao, isTrue);
@@ -419,7 +419,7 @@ void main() {
       final svc = novo();
       final s = await abrir(svc); // sessão conhece escopo v1
       for (final t in ['B9', 'T7', 'T3', 'X', 'T1']) {
-        await svc.registrarLeitura(sessaoId: s.id, tombamento: t);
+        await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: t);
       }
       await svc.sincronizar(s.id);
       final ls = {for (final l in await svc.leituras(s.id)) l.tombamento: l};
@@ -429,7 +429,7 @@ void main() {
       expect(ls['T3']!.conflito, isTrue);
       expect(ls['T1']!.versaoDefasada, isTrue); // lida com v1, servidor já está na v3
       expect((await svc.sessao(s.id))!.versaoEscopoConhecida, 3); // próxima leitura usa a versão nova
-      final nova = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T9');
+      final nova = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T9');
       expect(nova.versaoEscopo, 3);
       final c = await svc.contagem(s.id);
       expect(c.divergencias, 4); // todos com resultado ≠ ENCONTRADO, e SÓ depois de aceitos
@@ -440,8 +440,8 @@ void main() {
     test('com leituras só no aparelho, encerrar exige decisão; mantendo, nada é descartado e o servidor é informado', () async {
       final svc = novo();
       final s = await abrir(svc, envio: 'RESERVADO');
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T2');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T2');
       await expectLater(svc.encerrarSessao(s.id), throwsA(isA<PendenciasLocaisException>().having((e) => e.quantidade, 'q', 2)));
       expect(repo.sessoesEncerradas, isEmpty);
 
@@ -450,7 +450,7 @@ void main() {
       expect(repo.sessoesEncerradas, [s.id]);
       expect(repo.pendenciasDeclaradas.last, (s.id, 2)); // contrato da Fase 5
       expect((await svc.leituras(s.id)).length, 2); // mantidas
-      await expectLater(svc.registrarLeitura(sessaoId: s.id, tombamento: 'T3'), throwsA(isA<AppException>())); // não aceita novas
+      await expectLater(svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T3'), throwsA(isA<AppException>())); // não aceita novas
 
       // a sessão encerrada AINDA envia (contrato da Fase 3) e, quitada, declara 0
       await svc.sincronizar(s.id, apenasIds: (await svc.leituras(s.id)).map((l) => l.id).toSet());
@@ -471,7 +471,7 @@ void main() {
     test('não encerra com envio em andamento', () async {
       final svc = novo();
       final s = await abrir(svc);
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
       repo.bloqueioEnvio = Completer<void>();
       final f = svc.sincronizar(s.id);
       await Future<void>.delayed(const Duration(milliseconds: 30));
@@ -483,9 +483,9 @@ void main() {
     test('descarte consciente: só o que o servidor com certeza não tem; já tentadas e aceitas ficam', () async {
       final svc = novo();
       final s = await abrir(svc, envio: 'RESERVADO');
-      final nunca = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'NUNCA');
-      final tentada = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'TENTADA');
-      final aceita = await svc.registrarLeitura(sessaoId: s.id, tombamento: 'ACEITA');
+      final nunca = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'NUNCA');
+      final tentada = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'TENTADA');
+      final aceita = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'ACEITA');
       await svc.sincronizar(s.id, apenasIds: {aceita.id});
       repo.erroEnvio = const SemConexaoException('x');
       await svc.sincronizar(s.id, apenasIds: {tentada.id}); // falhou: pode ter chegado
@@ -503,11 +503,11 @@ void main() {
     test('troca de usuário: dados pendentes de A permanecem e B não os enxerga nem usa', () async {
       final a = novo(user: 'user-a');
       final s = await abrir(a, envio: 'RESERVADO');
-      await a.registrarLeitura(sessaoId: s.id, tombamento: 'T1');
+      await a.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T1');
 
       final b = novo(user: 'user-b');
       expect(await b.sessoes(), isEmpty);
-      await expectLater(b.registrarLeitura(sessaoId: s.id, tombamento: 'T9'), throwsA(isA<AppException>()));
+      await expectLater(b.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'T9'), throwsA(isA<AppException>()));
       await expectLater(b.sincronizar(s.id), throwsA(isA<AppException>()));
       expect(await ConferenciaStoreArquivo.pendenciasPorUsuario(raiz), {'user-a': 1});
       expect((await novo(user: 'user-a').leituras(s.id)).length, 1); // nada foi descartado
@@ -524,8 +524,8 @@ void main() {
       );
       final sa = await abrir(a);
       final sb = await abrir(b);
-      final la = await a.registrarLeitura(sessaoId: sa.id, tombamento: '00045872');
-      final lb = await b.registrarLeitura(sessaoId: sb.id, tombamento: '00045872');
+      final la = await a.registrarLeitura(metodo: 'MANUAL', sessaoId: sa.id, tombamento: '00045872');
+      final lb = await b.registrarLeitura(metodo: 'MANUAL', sessaoId: sb.id, tombamento: '00045872');
       expect(la.id, isNot(lb.id));
       final ra = await a.sincronizar(sa.id);
       final rb = await b.sincronizar(sb.id);
@@ -538,8 +538,8 @@ void main() {
     test('TXT: cabeçalho, contagens, aviso de estado local e uma linha por leitura (zeros preservados)', () async {
       final svc = novo();
       final s = await abrir(svc, envio: 'RESERVADO');
-      final a = await svc.registrarLeitura(sessaoId: s.id, tombamento: '00045872', observacao: 'ok');
-      await svc.registrarLeitura(sessaoId: s.id, tombamento: 'AB-12x');
+      final a = await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: '00045872', observacao: 'ok');
+      await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: 'AB-12x');
       await svc.sincronizar(s.id, apenasIds: {a.id});
       final txt = gerarTxtSessao((await svc.sessao(s.id))!, await svc.leituras(s.id), geradoEm: agora);
       expect(txt, contains('Campanha: Inventário GETEC 2026'));
@@ -555,7 +555,7 @@ void main() {
       final svc = novo();
       final s = await abrir(svc, envio: 'RESERVADO');
       for (var i = 0; i < 120; i++) {
-        await svc.registrarLeitura(sessaoId: s.id, tombamento: '00$i');
+        await svc.registrarLeitura(metodo: 'MANUAL', sessaoId: s.id, tombamento: '00$i');
       }
       final ls = await svc.leituras(s.id);
       final pdf = await gerarPdfSessao((await svc.sessao(s.id))!, ls, geradoEm: agora);

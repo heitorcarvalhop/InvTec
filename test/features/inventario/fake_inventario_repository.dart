@@ -143,8 +143,25 @@ class FakeInventarioRepository implements InventarioRepository {
     int limite = 50,
   }) async {
     _checarLeitura();
-    final fatia = pendentes.where((p) => filtro.status == null || p.status == filtro.status).take(limite).toList();
-    return Pagina(fatia, temMais: false);
+    // Como a RPC: filtros (localização, situação, prefixo do tombamento), ordem por tombamento+id e cursor keyset.
+    final prefixo = (filtro.tombamentoPrefixo ?? '').trim().toUpperCase();
+    var base = pendentes
+        .where((p) =>
+            (filtro.status == null || p.status == filtro.status) &&
+            (filtro.localizacaoId == null || p.localizacaoId == filtro.localizacaoId) &&
+            (prefixo.isEmpty || (p.numeroPatrimonio ?? '').toUpperCase().startsWith(prefixo)))
+        .toList()
+      ..sort((a, b) {
+        final c = (a.numeroPatrimonio ?? '').compareTo(b.numeroPatrimonio ?? '');
+        return c != 0 ? c : a.patrimonioId.compareTo(b.patrimonioId);
+      });
+    if (cursorPatrimonioId != null) {
+      base = base.where((p) {
+        final c = (p.numeroPatrimonio ?? '').compareTo(cursorNumero ?? '');
+        return c > 0 || (c == 0 && p.patrimonioId.compareTo(cursorPatrimonioId) > 0);
+      }).toList();
+    }
+    return Pagina(base.take(limite).toList(), temMais: base.length > limite);
   }
 
   @override
@@ -409,8 +426,22 @@ class FakeInventarioRepository implements InventarioRepository {
   @override
   Future<List<VersaoDocumental>> versoesDocumentais(String inventarioId, {String tipo = 'RELATORIO_GERAL'}) async {
     _checarLeitura();
-    return versoesDocs;
+    final erro = errosVersoesPorTipo[tipo];
+    if (erro != null) throw erro;
+    return versoesDocs.where((v) => v.tipo == tipo).toList();
   }
+
+  /// Falha simulada na consulta de versões de UM tipo de documento (ex.: 'EXPORTACAO_DADOS').
+  final Map<String, Object> errosVersoesPorTipo = {};
+
+  /// Falha simulada ao baixar um documento (qualquer exceção, inclusive não-AppException).
+  Object? erroBaixarDocumento;
+
+  /// Documentos baixados, na ordem (ids).
+  final List<String> documentosBaixados = [];
+
+  /// Conteúdo por id de documento; sem entrada usa [documentoBaixado].
+  final Map<String, Uint8List> conteudoPorDocumento = {};
 
   @override
   Future<DocumentoRegistrado> registrarDocumentoOficial({required String inventarioId, required String tipo}) async {
@@ -427,7 +458,10 @@ class FakeInventarioRepository implements InventarioRepository {
   @override
   Future<Uint8List> baixarDocumento(String documentoId) async {
     _checarLeitura();
-    return documentoBaixado ?? Uint8List.fromList([37, 80, 68, 70]);
+    documentosBaixados.add(documentoId);
+    final erro = erroBaixarDocumento;
+    if (erro != null) throw erro;
+    return conteudoPorDocumento[documentoId] ?? documentoBaixado ?? Uint8List.fromList([37, 80, 68, 70]);
   }
 
   @override

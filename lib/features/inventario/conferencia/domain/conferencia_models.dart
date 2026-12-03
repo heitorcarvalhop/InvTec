@@ -105,6 +105,11 @@ class LeituraLocal {
     this.infoNome,
     this.infoGerencia,
     this.infoLocalizacao,
+    this.verificacao,
+    this.reconferencia = false,
+    this.revisaoConfirmada = false,
+    this.origem,
+    this.retidaMotivo,
   });
 
   final String id; // UUID estável (idempotência)
@@ -143,6 +148,28 @@ class LeituraLocal {
   final String? infoGerencia;
   final String? infoLocalizacao;
 
+  /// Resultado da checagem do tombamento no cadastro NO MOMENTO da captura (não oficial):
+  /// `VERIFICADA` (existe no cadastro), `PENDENTE_VERIFICACAO` (sem conexão: não deu para checar),
+  /// `NAO_LOCALIZADA` (a checagem terminou sem achar; registrada por decisão do usuário) ou `null`
+  /// (leitura antiga/manual, sem checagem). Nunca contabiliza nada: o servidor é quem decide.
+  final String? verificacao;
+
+  /// Nova conferência DELIBERADA de um bem já registrado na sessão (gesto explícito do usuário).
+  /// Como o valor foi capturado pela câmera: `OCR` (número impresso) ou `null` (código de barras/digitação).
+  /// Leitura de origem OCR segue as MESMAS regras do scanner no portão de envio, mesmo gravada como MANUAL.
+  final String? origem;
+
+  final bool reconferencia;
+
+  /// O usuário revisou uma leitura retida pela validação e mandou enviá-la mesmo assim.
+  final bool revisaoConfirmada;
+
+  /// Motivo pelo qual a validação local RETEVE esta leitura (`TOMBAMENTO_INVALIDO` ou
+  /// `DUPLICADA_NA_SESSAO`). Retida = nunca enviada até o usuário decidir.
+  final String? retidaMotivo;
+
+  bool get retidaParaRevisao => retidaMotivo != null && !revisaoConfirmada;
+
   /// Pode ser EDITADA/REMOVIDA localmente? Só se o servidor com certeza NÃO a
   /// tem: nunca tentada, ou rejeitada explicitamente. Uma leitura já tentada
   /// (pode ter chegado e a resposta se perdido) NÃO pode ser alterada — o
@@ -170,6 +197,9 @@ class LeituraLocal {
     DateTime? proximaTentativaEm,
     bool limparProxima = false,
     DateTime? enviadaEm,
+    bool? revisaoConfirmada,
+    String? retidaMotivo,
+    bool limparRetida = false,
   }) => LeituraLocal(
     id: id,
     sessaoId: sessaoId,
@@ -197,6 +227,11 @@ class LeituraLocal {
     infoNome: infoNome,
     infoGerencia: infoGerencia,
     infoLocalizacao: infoLocalizacao,
+    verificacao: verificacao,
+    reconferencia: reconferencia,
+    origem: origem,
+    revisaoConfirmada: revisaoConfirmada ?? this.revisaoConfirmada,
+    retidaMotivo: limparRetida ? null : (retidaMotivo ?? this.retidaMotivo),
   );
 
   LeituraParaEnvio paraEnvio() => LeituraParaEnvio(
@@ -239,6 +274,11 @@ class LeituraLocal {
     'infoNome': infoNome,
     'infoGerencia': infoGerencia,
     'infoLocalizacao': infoLocalizacao,
+    'verificacao': verificacao,
+    'reconferencia': reconferencia,
+    'origem': origem,
+    'revisaoConfirmada': revisaoConfirmada,
+    'retidaMotivo': retidaMotivo,
   };
 
   factory LeituraLocal.fromJson(Map<String, dynamic> j) => LeituraLocal(
@@ -268,6 +308,11 @@ class LeituraLocal {
     infoNome: j['infoNome'] as String?,
     infoGerencia: j['infoGerencia'] as String?,
     infoLocalizacao: j['infoLocalizacao'] as String?,
+    verificacao: j['verificacao'] as String?,
+    reconferencia: j['reconferencia'] == true,
+    origem: j['origem'] as String?,
+    revisaoConfirmada: j['revisaoConfirmada'] == true,
+    retidaMotivo: j['retidaMotivo'] as String?,
   );
 }
 

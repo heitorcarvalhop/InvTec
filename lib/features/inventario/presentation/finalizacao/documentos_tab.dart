@@ -9,7 +9,9 @@ import '../../conferencia/presentation/conferencia_providers.dart';
 import '../../data/inventario_repository_supabase.dart';
 import '../../domain/finalizacao.dart';
 import '../../domain/inventario.dart';
+import '../../domain/tipo_documento.dart';
 import '../../relatorio/domain/relatorio_servico.dart';
+import '../../relatorio/domain/relatorio_xlsx.dart' show avisoPlanilhaLocal, mimeXlsx;
 import '../../../auth/presentation/current_permissions_controller.dart';
 import '../inventario_permissoes.dart';
 import '../inventario_providers.dart';
@@ -41,10 +43,16 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
   double? _fracao;
   String? _erro;
   DocumentoRegistrado? _ultimoRegistro;
+  TipoDocumentoInventario? _ultimoTipo;
+  final Set<String> _baixando = {};
 
   String get _id => widget.inventario.id;
 
-  Future<void> _gerar(int proximaRevisao) async {
+  /// Situação impressa na capa do PDF LOCAL: o arquivo, fora do aplicativo, não pode ser confundido com o documento oficial
+  /// (gerado pelo servidor, com revisão, digest do dossiê e assinatura). Por isso ele também NÃO traz número de revisão.
+  static const _situacaoPdfLocal = 'RASCUNHO LOCAL — exportação gerada pelo aplicativo; NÃO certificada, NÃO assinada e NÃO aprovável';
+
+  Future<void> _gerar() async {
     setState(() {
       _gerando = true;
       _erro = null;
@@ -56,7 +64,7 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
       final servico = await ref.read(relatorioServicoProvider.future);
       final pacote = await servico.gerar(
         _id,
-        revisao: proximaRevisao,
+        situacao: _situacaoPdfLocal,
         progresso: (e, f) {
           if (mounted) setState(() { _etapa = e; _fracao = f; });
         },
@@ -72,11 +80,18 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
   }
 
   Future<void> _salvar(String nome, List<int> bytes, String mime) async {
-    final ok = await ref.read(salvarArquivoProvider)(nome, Uint8List.fromList(bytes), mime);
+    String mensagem;
+    try {
+      final ok = await ref.read(salvarArquivoProvider)(nome, Uint8List.fromList(bytes), mime);
+      mensagem = ok ? 'Arquivo salvo: $nome' : 'Salvamento cancelado ou não concluído.';
+    } catch (e) {
+      // falha do sistema de arquivos/seletor: o usuário precisa saber que NADA foi salvo
+      mensagem = 'Não foi possível salvar "$nome": ${e is AppException ? e.message : e}';
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(ok ? 'Arquivo salvo: $nome' : 'Salvamento cancelado ou não concluído.')));
+      ..showSnackBar(SnackBar(content: Text(mensagem), duration: const Duration(seconds: 7)));
   }
 
   /// [bytes] == null: documento OFICIAL (gerado pelo servidor, nada é enviado). Com bytes: upload NÃO CERTIFICADO (caderno).
@@ -92,9 +107,15 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
             : await repo.registrarDocumento(inventarioId: _id, tipo: tipo, bytes: bytes);
       }, sucesso: bytes == null ? 'Documento oficial gerado e registrado pelo servidor.' : 'Arquivo enviado (NÃO CERTIFICADO).');
       if (!ok || r == null || !mounted) return;
-      setState(() => _ultimoRegistro = r);
+      setState(() {
+        _ultimoRegistro = r;
+        _ultimoTipo = TipoDocumentoInventario.porCodigo(tipo);
+      });
       recarregarInventario(ref, _id);
       ref.invalidate(versoesDocumentaisProvider(_id));
+      for (final t in TipoDocumentoInventario.values) {
+        ref.invalidate(documentosPorTipoProvider((inventarioId: _id, tipo: t)));
+      }
       ref.invalidate(situacaoDocumentalProvider(_id));
       if (!r!.confirmado && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -152,19 +173,45 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
     }
   }
 
+  void _aviso(String texto) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(texto), duration: const Duration(seconds: 7)));
+  }
+
+  /// Baixa um documento registrado (PDF, JSON, TXT ou caderno). O repositório confere o SHA-256 contra o registro;
+  /// o nome, a extensão e o tipo MIME vêm do TIPO do documento, nunca do conteúdo.
   Future<void> _baixar(VersaoDocumental v) async {
+    final tipo = v.tipoDocumento;
+    if (tipo == null) {
+      _aviso('Tipo de documento desconhecido (${v.tipo}): este aplicativo não sabe baixá-lo com segurança.');
+      return;
+    }
+    if (_baixando.contains(v.documentoId)) return;
+    setState(() => _baixando.add(v.documentoId));
     try {
       final bytes = await ref.read(inventarioRepositoryProvider).baixarDocumento(v.documentoId);
-      await _salvar('relatorio_inventario_rev${v.revisao}.pdf', bytes, 'application/pdf');
+      if (bytes.isEmpty) {
+        _aviso('O servidor devolveu um arquivo vazio para ${tipo.rotulo} (revisão ${v.revisao}). Nada foi salvo.');
+        return;
+      }
+      await _salvar(tipo.nomeArquivo(v.revisao), bytes, tipo.mime);
     } on AppException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message), duration: const Duration(seconds: 7)));
+      _aviso('Falha ao baixar ${tipo.rotulo} (revisão ${v.revisao}): ${e.message}');
+    } catch (e) {
+      _aviso('Falha ao baixar ${tipo.rotulo} (revisão ${v.revisao}). Verifique a conexão e tente novamente. ($e)');
+    } finally {
+      if (mounted) setState(() => _baixando.remove(v.documentoId));
     }
   }
 
   void _recarregar() {
     recarregarInventario(ref, _id);
     ref.invalidate(versoesDocumentaisProvider(_id));
+    for (final t in TipoDocumentoInventario.values) {
+      ref.invalidate(documentosPorTipoProvider((inventarioId: _id, tipo: t)));
+    }
     ref.invalidate(situacaoDocumentalProvider(_id));
     ref.invalidate(resultadoFinalProvider(_id));
     ref.invalidate(integridadeResultadoProvider(_id));
@@ -187,9 +234,7 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
         const AvisoBox(
           'A aprovação é INTERNA ao InvTec: não é assinatura eletrônica nem homologação externa. '
           'Só é aprovável o documento OFICIAL, GERADO PELO SERVIDOR a partir do dossiê congelado do resultado e com integridade verificada. '
-          'PDFs/arquivos gerados ou enviados pelo aplicativo são rascunho/não certificados e nunca podem ser aprovados. '
-          'PENDENTE: o gerador oficial ainda não foi homologado no ambiente real (Storage, Edge Function e limites de execução do Supabase): '
-          'até a homologação use a aprovação apenas como teste de integração.',
+          'PDFs/arquivos gerados ou enviados pelo aplicativo são rascunho/não certificados e nunca podem ser aprovados.',
           icone: Icons.verified_outlined,
           kind: AppStatusKind.warning,
         ),
@@ -229,11 +274,10 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
         if (congelado && gerir) ...[const SizedBox(height: AppSpacing.md), _cartaoRegistroOficial()],
         const SizedBox(height: AppSpacing.md),
         if (congelado) _cartaoVersoes(gerir),
+        if (congelado) ...[const SizedBox(height: AppSpacing.md), _cartaoOutrosDocumentos()],
       ],
     );
   }
-
-  int _proximaRevisao() => ((ref.read(versoesDocumentaisProvider(_id)).value ?? const []).fold<int>(0, (a, v) => v.revisao > a ? v.revisao : a)) + 1;
 
   Widget _cartaoRegistroOficial() {
     final ultimo = _ultimoRegistro;
@@ -247,6 +291,12 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
             'O servidor GERA o documento a partir do dossiê congelado (resultado, itens, leituras, divergências e revisões), grava no armazenamento privado '
             'e reverifica o arquivo gravado. O aplicativo NÃO envia conteúdo: o arquivo que você aprova é o gerado pelo servidor, não o PDF local. '
             'O aplicativo não declara nem "atesta" nada ao servidor.',
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          const Text(
+            'Somente o relatório geral (PDF) passa por aprovação institucional. O JSON e o pacote de análise (TXT) são exportações oficiais '
+            'quanto à origem (geradas pelo servidor), mas NÃO são aprovados nem aprováveis.',
+            key: Key('aviso-aprovacao-so-pdf'),
           ),
           const SizedBox(height: AppSpacing.sm),
           Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: [
@@ -269,7 +319,10 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
           ]),
           if (ultimo != null) ...[
             const SizedBox(height: AppSpacing.sm),
-            Dado('Último registro', 'revisão ${ultimo.revisao}${ultimo.repetida ? ' (já existia para este dossiê)' : ''}'),
+            Dado(
+              'Último registro',
+              '${_ultimoTipo == null ? '' : '${_ultimoTipo!.titulo} · '}revisão ${ultimo.revisao}${ultimo.repetida ? ' (já existia para este dossiê)' : ''}',
+            ),
             Dado('SHA-256 calculado pelo servidor', ultimo.sha256),
             ultimo.oficial
                 ? const StatusChip(label: 'Documento oficial (gerado no servidor)', kind: AppStatusKind.success)
@@ -291,15 +344,16 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Gera o Relatório Técnico (PDF), o caderno de evidências, CSV, JSON e o pacote de prompt para análise externa por IA '
-            'a partir do resultado CONGELADO — não do cadastro atual. O app nunca envia dados a serviços de IA.',
+            'Gera o Relatório Técnico (PDF), o caderno de evidências, CSV, JSON, a planilha Excel (.xlsx) e o pacote de prompt para análise externa por IA '
+            'a partir do resultado CONGELADO — não do cadastro atual. O app nunca envia dados a serviços de IA. '
+            'Estes arquivos são EXPORTAÇÕES LOCAIS: não são documentos institucionais, não são assinados nem aprovados.',
           ),
           const SizedBox(height: AppSpacing.sm),
           FilledButton.icon(
             key: const Key('btn-gerar-relatorio'),
             icon: const Icon(Icons.picture_as_pdf_outlined),
             label: Text(p == null ? 'Gerar documentos' : 'Gerar novamente'),
-            onPressed: _gerando || _ocupado ? null : () => _gerar(_proximaRevisao()),
+            onPressed: _gerando || _ocupado ? null : () => _gerar(),
           ),
           if (_gerando) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -342,6 +396,12 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
         OutlinedButton(onPressed: () => _salvar('inventario_leituras_$id.csv', bytesTexto(p.csvLeituras), 'text/csv'), child: const Text('CSV (leituras)')),
         OutlinedButton(onPressed: () => _salvar('inventario_divergencias_$id.csv', bytesTexto(p.csvDivergencias), 'text/csv'), child: const Text('CSV (divergências)')),
         OutlinedButton(onPressed: () => _salvar('inventario_movimentacoes_$id.csv', bytesTexto(p.csvMovimentacoes), 'text/csv'), child: const Text('CSV (movimentações)')),
+        OutlinedButton.icon(
+          key: const Key('btn-salvar-xlsx'),
+          icon: const Icon(Icons.table_chart_outlined),
+          label: const Text('Planilha Excel (.xlsx) — exportação local'),
+          onPressed: () => _salvar('inventario_planilha_$id.xlsx', p.planilhaXlsx, mimeXlsx),
+        ),
         OutlinedButton(onPressed: () => _salvar('inventario_$id.json', bytesTexto(p.json), 'application/json'), child: const Text('JSON')),
         OutlinedButton(onPressed: () => _salvar('prompt_ia_$id.txt', bytesTexto(p.promptIa), 'text/plain'), child: const Text('Salvar prompt de IA')),
         OutlinedButton(
@@ -354,6 +414,8 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
           child: const Text('Copiar prompt de IA'),
         ),
       ]),
+      const SizedBox(height: AppSpacing.sm),
+      const AvisoBox(avisoPlanilhaLocal, icone: Icons.info_outline, kind: AppStatusKind.warning),
       if (gerir) ...[
         const SizedBox(height: AppSpacing.md),
         const Divider(),
@@ -404,9 +466,61 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
     ),
   );
 
+  /// Exportações oficiais (JSON, TXT) e anexo (caderno): cada tipo é consultado à parte e a falha de um não esconde os demais.
+  Widget _cartaoOutrosDocumentos() => SecaoCard(
+    titulo: 'Exportações oficiais e anexos',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const AvisoBox(
+          'JSON e pacote de análise (TXT) são gerados pelo servidor a partir do dossiê congelado, mas NÃO possuem aprovação institucional: '
+          'só o relatório geral (PDF) é aprovado. O caderno de evidências é enviado pelo aplicativo e NÃO é certificado.',
+          icone: Icons.info_outline,
+        ),
+        for (final t in const [TipoDocumentoInventario.exportacaoDados, TipoDocumentoInventario.pacoteAnalise, TipoDocumentoInventario.cadernoEvidencias])
+          _secaoTipo(t),
+      ],
+    ),
+  );
+
+  Widget _secaoTipo(TipoDocumentoInventario tipo) {
+    final provider = documentosPorTipoProvider((inventarioId: _id, tipo: tipo));
+    return Padding(
+      key: Key('secao-${tipo.codigo}'),
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tipo.titulo, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(tipo.descricao, style: Theme.of(context).textTheme.bodySmall),
+          AsyncCorpo(
+            valor: ref.watch(provider),
+            onRetry: () => ref.invalidate(provider),
+            builder: (versoes) {
+              if (versoes.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(
+                    tipo.geradoPeloServidor ? 'Nenhuma versão registrada ainda.' : 'Nenhum arquivo enviado.',
+                    key: Key('vazio-${tipo.codigo}'),
+                  ),
+                );
+              }
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final v in versoes) _linhaVersao(v, false, false)]);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _linhaVersao(VersaoDocumental v, bool maisRecente, bool gerir) {
+    final tipo = v.tipoDocumento;
+    final aprovavel = v.aprovavel;
+    final prefixo = tipo?.sufixoChave ?? '${v.tipo}-';
     // Decidir exige a permissão específica `inventario.aprovar` (o banco revalida perfil e política).
-    final decidirPorPapel = gerir &&
+    final decidirPorPapel = aprovavel &&
+        gerir &&
         ref.hasPermission('inventario.aprovar') &&
         v.decidivel &&
         maisRecente &&
@@ -414,14 +528,17 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
     // além do papel e do estado, o servidor precisa ter confirmado a integridade do resultado
     final integro = _integridadeConfirmada;
     final decidir = decidirPorPapel && integro;
+    final baixando = _baixando.contains(v.documentoId);
+    final formato = tipo?.formato;
     return Padding(
-      key: Key('versao-${v.revisao}'),
+      key: Key('versao-$prefixo${v.revisao}'),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Wrap(spacing: AppSpacing.sm, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text('Revisão ${v.revisao}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            if (formato != null) StatusChip(label: formato, kind: AppStatusKind.neutral),
             StatusChip(label: _rotuloEstado(v), kind: _tipoEstado(v)),
             v.integridadeConfirmada
                 ? const StatusChip(label: 'Integridade verificada', kind: AppStatusKind.success)
@@ -430,22 +547,33 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
             v.oficial
                 ? const StatusChip(label: 'Oficial (gerado no servidor)', kind: AppStatusKind.success)
                 : const StatusChip(label: 'NÃO certificado', kind: AppStatusKind.error),
+            if (!aprovavel) const StatusChip(label: 'Sem aprovação institucional', kind: AppStatusKind.neutral),
           ]),
           Text('SHA-256: ${v.sha256}', style: Theme.of(context).textTheme.bodySmall),
           if (v.registradoEm != null) Text('Registrada em ${formatarDataHora(v.registradoEm)}', style: Theme.of(context).textTheme.bodySmall),
           if (v.observacaoDecisao != null) Text('Decisão: ${v.observacaoDecisao}', style: Theme.of(context).textTheme.bodySmall),
           Wrap(spacing: AppSpacing.sm, children: [
-            if (v.integridadeConfirmada)
-              TextButton.icon(key: Key('btn-baixar-${v.revisao}'), icon: const Icon(Icons.download_outlined), label: const Text('Baixar (confere o hash)'), onPressed: () => _baixar(v)),
+            if (v.integridadeConfirmada && tipo != null)
+              TextButton.icon(
+                key: Key('btn-baixar-$prefixo${v.revisao}'),
+                icon: baixando
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.download_outlined),
+                label: Text(baixando ? 'Baixando…' : (aprovavel ? 'Baixar (confere o hash)' : 'Baixar $formato (confere o hash)')),
+                onPressed: baixando ? null : () => _baixar(v),
+              ),
             if (decidir) ...[
               FilledButton(key: Key('btn-aprovar-${v.revisao}'), onPressed: _ocupado ? null : () => _decidir(v, aprovar: true), child: const Text('Aprovar')),
               OutlinedButton(key: Key('btn-devolver-${v.revisao}'), onPressed: _ocupado ? null : () => _decidir(v, aprovar: false), child: const Text('Devolver')),
             ],
           ]),
           if (!v.integridadeConfirmada && v.statusDocumento == 'REGISTRADO')
-            const Text('Aprovação e download bloqueados: integridade ainda não confirmada.'),
-          if (!v.oficial && v.statusDocumento == 'REGISTRADO')
+            Text(aprovavel ? 'Aprovação e download bloqueados: integridade ainda não confirmada.' : 'Download bloqueado: integridade ainda não confirmada.'),
+          if (aprovavel && !v.oficial && v.statusDocumento == 'REGISTRADO')
             Text('Aprovação bloqueada: documento NÃO certificado (o conteúdo não foi gerado pelo servidor a partir do dossiê congelado).', key: Key('bloqueio-nao-certificado-${v.revisao}')),
+          if (!aprovavel && !v.oficial && v.statusDocumento == 'REGISTRADO')
+            const Text('Arquivo enviado pelo aplicativo: o servidor não verifica o conteúdo. NÃO é certificado e nunca é aprovável.'),
+          if (tipo == null) Text('Tipo de documento desconhecido (${v.tipo}): não é possível baixá-lo por este aplicativo.'),
           if (decidirPorPapel && !integro)
             Text(
               'Aprovar e devolver bloqueados: a integridade do resultado congelado não está confirmada (veja o quadro acima).',
@@ -456,17 +584,23 @@ class _DocumentosTabState extends ConsumerState<DocumentosTab> {
     );
   }
 
-  String _rotuloEstado(VersaoDocumental v) => switch (v.statusDocumento) {
-    'APROVADO' => 'Aprovada',
-    'DEVOLVIDO' => 'Devolvida',
-    'SUBSTITUIDO' => 'Substituída',
-    _ => v.oficial ? 'Aguardando decisão' : 'Não aprovável',
-  };
+  String _rotuloEstado(VersaoDocumental v) {
+    if (!v.aprovavel && v.statusDocumento == 'REGISTRADO') return v.oficial ? 'Registrado' : 'Não certificado';
+    return switch (v.statusDocumento) {
+      'APROVADO' => 'Aprovada',
+      'DEVOLVIDO' => 'Devolvida',
+      'SUBSTITUIDO' => 'Substituída',
+      _ => v.oficial ? 'Aguardando decisão' : 'Não aprovável',
+    };
+  }
 
-  AppStatusKind _tipoEstado(VersaoDocumental v) => switch (v.statusDocumento) {
-    'APROVADO' => AppStatusKind.success,
-    'DEVOLVIDO' => AppStatusKind.error,
-    'SUBSTITUIDO' => AppStatusKind.neutral,
-    _ => v.oficial ? AppStatusKind.warning : AppStatusKind.error,
-  };
+  AppStatusKind _tipoEstado(VersaoDocumental v) {
+    if (!v.aprovavel && v.statusDocumento == 'REGISTRADO') return v.oficial ? AppStatusKind.neutral : AppStatusKind.error;
+    return switch (v.statusDocumento) {
+      'APROVADO' => AppStatusKind.success,
+      'DEVOLVIDO' => AppStatusKind.error,
+      'SUBSTITUIDO' => AppStatusKind.neutral,
+      _ => v.oficial ? AppStatusKind.warning : AppStatusKind.error,
+    };
+  }
 }

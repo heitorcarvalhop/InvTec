@@ -11,8 +11,14 @@ import 'relatorio_dados.dart';
 const versaoFormatoExportacao = 1;
 
 // ============================================================ CSV
-String _csvCel(Object? v) {
+/// Texto livre (descrições, observações, nomes…) vindo de cadastro/importação/usuário: se começar com `=`, `+`, `-`, `@`, TAB ou
+/// CR o Excel/LibreOffice o executaria como FÓRMULA ao abrir o CSV (injeção de fórmula: `=HYPERLINK(...)`, DDE). O apóstrofo
+/// inicial o mantém como texto (mitigação padrão OWASP; o apóstrofo fica visível, o conteúdo nunca é executado).
+final _csvInicioPerigoso = RegExp(r'^[=+\-@\t\r]');
+
+String _csvCel(Object? v, {bool neutralizarFormula = true}) {
   var t = v == null ? '' : '$v';
+  if (neutralizarFormula && _csvInicioPerigoso.hasMatch(t)) t = "'$t";
   // Tombamentos/identificadores são TEXTO: o prefixo ="..." impede o Excel de
   // transformar 00045872 em 45872 — aplicado só às colunas de identificação.
   if (t.contains(RegExp(r'[";,\r\n]'))) t = '"${t.replaceAll('"', '""')}"';
@@ -21,7 +27,8 @@ String _csvCel(Object? v) {
 
 String _csvTexto(Object? v) {
   if (v == null || '$v'.isEmpty) return '';
-  return _csvCel('="${'$v'.replaceAll('"', '""')}"');
+  // o `="..."` é gerado AQUI (literal de texto com aspas dobradas), não vem do usuário: não é neutralizado.
+  return _csvCel('="${'$v'.replaceAll('"', '""')}"', neutralizarFormula: false);
 }
 
 String _linha(Iterable<String> cels) => '${cels.join(';')}\r\n';

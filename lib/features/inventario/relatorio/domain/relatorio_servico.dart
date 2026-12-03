@@ -9,6 +9,7 @@ import '../../domain/inventario_repository.dart';
 import 'relatorio_dados.dart';
 import 'relatorio_exportacao.dart';
 import 'relatorio_pdf.dart';
+import 'relatorio_xlsx.dart';
 
 /// Pacote completo gerado a partir do resultado congelado.
 class PacoteRelatorio {
@@ -21,6 +22,7 @@ class PacoteRelatorio {
     required this.csvDivergencias,
     required this.csvMovimentacoes,
     required this.promptIa,
+    required this.planilhaXlsx,
     required this.sha256Relatorio,
     required this.reconciliacao,
     required this.dados,
@@ -33,6 +35,9 @@ class PacoteRelatorio {
   final String csvDivergencias;
   final String csvMovimentacoes;
   final String promptIa;
+
+  /// Planilha Excel (.xlsx): EXPORTAÇÃO LOCAL do resultado congelado — não é documento institucional.
+  final Uint8List planilhaXlsx;
   final String sha256Relatorio;
 
   /// Vazio = totais dos itens batem com os indicadores congelados.
@@ -130,6 +135,7 @@ Future<PacoteRelatorio> _gerarNoIsolate(_Entrada e) async {
     csvDivergencias: csvDivergencias(d),
     csvMovimentacoes: csvMovimentacoes(d),
     promptIa: promptPackIa(d),
+    planilhaXlsx: gerarPlanilhaXlsx(d),
     sha256Relatorio: sha256Hex(rel),
     reconciliacao: reconciliar(d),
     dados: d,

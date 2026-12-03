@@ -549,7 +549,10 @@ class InventarioRepositorySupabase implements InventarioRepository {
 
   @override
   Future<List<VersaoDocumental>> versoesDocumentais(String inventarioId, {String tipo = 'RELATORIO_GERAL'}) async =>
-      _rows(await _rpc('inventario_versoes_documentais', {'p_inventario_id': inventarioId, 'p_tipo': tipo})).map(VersaoDocumental.fromJson).toList();
+      // A RPC filtra por tipo mas não o devolve: o tipo consultado identifica o documento (JSON/TXT/PDF/caderno).
+      _rows(await _rpc('inventario_versoes_documentais', {'p_inventario_id': inventarioId, 'p_tipo': tipo}))
+          .map((r) => VersaoDocumental.fromJson({...r, 'tipo': tipo}))
+          .toList();
 
   @override
   Future<DocumentoRegistrado> registrarDocumentoOficial({required String inventarioId, required String tipo}) =>

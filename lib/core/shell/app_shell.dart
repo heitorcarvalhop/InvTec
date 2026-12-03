@@ -136,8 +136,17 @@ class AppShell extends ConsumerWidget {
                 onLogout();
               },
             ),
-            body: child,
-            bottomNavigationBar: _MobileBottomBar(
+            // Insets reais do sistema (barra de gestos/3 botões): o corpo só
+            // é "seguro" embaixo quando NÃO há barra inferior do app. Antes o
+            // Scaffold recebia SEMPRE um `bottomNavigationBar` (mesmo vazio,
+            // fora das raízes das abas) e por isso removia o inset inferior
+            // do corpo: botões e listas ficavam por baixo da barra do Android.
+            // Agora o slot só existe quando a barra aparece, e o `SafeArea`
+            // cobre o resto (inclusive com o teclado aberto, que o Scaffold
+            // já desconta do padding).
+            body: SafeArea(top: false, child: child),
+            bottomNavigationBar: _barraInferior(
+              context,
               currentRoute: currentRoute,
               podeEscanear: ref.watch(isAndroidProvider),
               onNavigate: onNavigate,
@@ -242,47 +251,41 @@ class _DesktopTopBar extends StatelessWidget {
 /// "Escanear" só no Android. Aparece apenas nas raízes das abas — formulários,
 /// detalhes e demais telas internas ficam sem barra — e some com o teclado
 /// aberto. A aba selecionada vem da rota real, nunca de um valor padrão.
-class _MobileBottomBar extends StatelessWidget {
-  const _MobileBottomBar({
-    required this.currentRoute,
-    required this.podeEscanear,
-    required this.onNavigate,
-  });
+///
+/// Devolve `null` (e não um widget vazio) quando não há barra: um
+/// `bottomNavigationBar` não nulo faz o `Scaffold` tirar o inset inferior do
+/// corpo, deixando o conteúdo sob a barra de navegação do Android.
+Widget? _barraInferior(
+  BuildContext context, {
+  required String currentRoute,
+  required bool podeEscanear,
+  required void Function(String route) onNavigate,
+}) {
+  final atual = NavLocation.abaDe(currentRoute);
+  if (atual == null || MediaQuery.viewInsetsOf(context).bottom > 0) return null;
 
-  final String currentRoute;
-  final bool podeEscanear;
-  final void Function(String route) onNavigate;
+  final abas = [
+    for (final aba in NavTab.values)
+      if (aba != NavTab.escanear || podeEscanear) aba,
+  ];
+  // No scanner (só Android) a aba existe; fora do Android ele nunca é
+  // alcançável por esta barra.
+  final indice = abas.indexOf(atual);
+  if (indice < 0) return null;
 
-  @override
-  Widget build(BuildContext context) {
-    final atual = NavLocation.abaDe(currentRoute);
-    if (atual == null || MediaQuery.viewInsetsOf(context).bottom > 0) {
-      return const SizedBox.shrink();
-    }
+  const icones = {
+    NavTab.inicio: Icons.home_outlined,
+    NavTab.patrimonios: Icons.inventory_2_outlined,
+    NavTab.escanear: Icons.qr_code_scanner,
+    NavTab.movimentacoes: Icons.swap_horiz_outlined,
+  };
 
-    final abas = [
-      for (final aba in NavTab.values)
-        if (aba != NavTab.escanear || podeEscanear) aba,
-    ];
-    // No scanner (só Android) a aba existe; fora do Android ele nunca é
-    // alcançável por esta barra.
-    final indice = abas.indexOf(atual);
-    if (indice < 0) return const SizedBox.shrink();
-
-    const icones = {
-      NavTab.inicio: Icons.home_outlined,
-      NavTab.patrimonios: Icons.inventory_2_outlined,
-      NavTab.escanear: Icons.qr_code_scanner,
-      NavTab.movimentacoes: Icons.swap_horiz_outlined,
-    };
-
-    return InvTecBottomNav(
-      selectedIndex: indice,
-      onSelected: (i) => onNavigate(abas[i].rota),
-      items: [
-        for (final aba in abas)
-          BottomNavItem(icon: icones[aba]!, label: aba.rotulo),
-      ],
-    );
-  }
+  return InvTecBottomNav(
+    selectedIndex: indice,
+    onSelected: (i) => onNavigate(abas[i].rota),
+    items: [
+      for (final aba in abas)
+        BottomNavItem(icon: icones[aba]!, label: aba.rotulo),
+    ],
+  );
 }

@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../../core/diagnostico/desempenho.dart';
 import '../../../auth/presentation/auth_controller.dart';
 import '../../../patrimonios/data/patrimonio_repository_supabase.dart';
 import '../../data/inventario_repository_supabase.dart';
@@ -77,27 +78,74 @@ class InfoPatrimonioExibicao {
   final String? localizacao;
 }
 
+/// Resultado de conferir um tombamento contra o CADASTRO (não é a classificação oficial do
+/// inventário — escopo, divergência e contagem continuam sendo decididos pelo servidor).
+enum VerificacaoCadastro {
+  /// Exatamente um patrimônio com este tombamento atual.
+  encontrado,
+
+  /// Cadastro consultado e NÃO há patrimônio com este tombamento.
+  naoLocalizado,
+
+  /// Mais de um patrimônio com este tombamento: exige revisão humana.
+  ambiguo,
+
+  /// Não foi possível consultar (sem rede, tempo esgotado, erro): NÃO é "validado".
+  indisponivel,
+}
+
+class ResultadoConsultaPatrimonio {
+  const ResultadoConsultaPatrimonio(this.verificacao, [this.info]);
+  final VerificacaoCadastro verificacao;
+  final InfoPatrimonioExibicao? info;
+
+  /// Valor guardado em `LeituraLocal.verificacao`.
+  String get codigo => switch (verificacao) {
+    VerificacaoCadastro.encontrado => 'VERIFICADA',
+    VerificacaoCadastro.naoLocalizado => 'NAO_LOCALIZADA',
+    VerificacaoCadastro.ambiguo => 'NAO_LOCALIZADA',
+    VerificacaoCadastro.indisponivel => 'PENDENTE_VERIFICACAO',
+  };
+}
+
 /// Consulta o cadastro pelo tombamento ATUAL EXATO (zeros preservados). Sem
-/// associação por tombamento histórico. Qualquer falha/ambiguidade → `null`.
-typedef ConsultaPatrimonio = Future<InfoPatrimonioExibicao?> Function(String tombamento);
+/// associação por tombamento histórico. Falha/tempo esgotado → `indisponivel`
+/// (nunca confundido com "não existe").
+typedef ConsultaPatrimonio = Future<ResultadoConsultaPatrimonio> Function(String tombamento);
 
 final consultaPatrimonioProvider = Provider<ConsultaPatrimonio>((ref) {
   final repo = ref.watch(patrimonioRepositoryProvider);
   return (tombamento) async {
     try {
-      final r = await repo.buscarPorTombamentoAtualExato(tombamento).timeout(const Duration(seconds: 4));
-      if (r.length != 1) return null; // não identificado/ambíguo: o servidor decide
+      final candidatos = await Desempenho.medir(
+        'cadastro.consulta',
+        () => repo.buscarPorTombamentoAtualExato(tombamento).timeout(const Duration(seconds: 4)),
+      );
+      // A busca do cadastro trata zeros à esquerda como equivalentes (regra de OUTRAS telas), mas o SERVIDOR da
+      // conferência compara o texto exato (`upper(btrim)`). Só vale como "encontrado" o MESMO identificador:
+      // `03607097` nunca confirma o bem `3607097` (a leitura seria recusada no envio).
+      final alvo = tombamento.trim().toUpperCase();
+      final r = candidatos.where((d) => d.patrimonio.numeroPatrimonio?.trim().toUpperCase() == alvo).toList();
+      if (r.isEmpty) return const ResultadoConsultaPatrimonio(VerificacaoCadastro.naoLocalizado);
+      if (r.length != 1) return const ResultadoConsultaPatrimonio(VerificacaoCadastro.ambiguo);
       final d = r.single;
-      return InfoPatrimonioExibicao(
-        nome: d.patrimonio.descricao ?? d.tipoNome,
-        gerencia: d.setorExibidoCompacto,
-        localizacao: d.localizacaoNome,
+      return ResultadoConsultaPatrimonio(
+        VerificacaoCadastro.encontrado,
+        InfoPatrimonioExibicao(
+          nome: d.patrimonio.descricao ?? d.tipoNome,
+          gerencia: d.setorExibidoCompacto,
+          localizacao: d.localizacaoNome,
+        ),
       );
     } catch (_) {
-      return null;
+      return const ResultadoConsultaPatrimonio(VerificacaoCadastro.indisponivel);
     }
   };
 });
+
+/// Gancho de TESTE: quando não nulo, cada evento é UM quadro do detector de código de barras (todos os
+/// `rawValue` do quadro) e substitui a câmera real. Em produção é `null`.
+final conferenciaDeteccoesProvider = Provider<Stream<List<String>>?>((ref) => null);
 
 /// Salva um arquivo exportado. Retorna `false` se o usuário cancelou.
 typedef SalvarArquivo = Future<bool> Function(String nome, Uint8List bytes, String mime);

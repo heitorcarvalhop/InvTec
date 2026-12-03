@@ -1,3 +1,5 @@
+import 'tipo_documento.dart';
+
 /// Estruturas da finalização, documentos e exceções (Fase 6C.3).
 DateTime? _dt(Object? v) => v == null ? null : DateTime.tryParse('$v')?.toLocal();
 
@@ -16,6 +18,7 @@ class VersaoDocumental {
     this.observacaoDecisao,
     this.natureza = naturezaNaoCertificado,
     this.dossieSha256,
+    this.tipo = 'RELATORIO_GERAL',
   });
   static const naturezaOficial = 'OFICIAL_SERVIDOR';
   static const naturezaNaoCertificado = 'NAO_CERTIFICADO';
@@ -38,12 +41,24 @@ class VersaoDocumental {
   /// Digest do dossiê congelado de que o documento oficial foi gerado.
   final String? dossieSha256;
 
+  /// Código do tipo (`inventario_documentos.tipo`). A RPC de versões é consultada por tipo e não o devolve:
+  /// o repositório o preenche com o tipo consultado. Padrão: RELATORIO_GERAL.
+  final String tipo;
+
+  /// Tipo conhecido; `null` se o servidor devolver um tipo que este aplicativo não conhece.
+  TipoDocumentoInventario? get tipoDocumento => TipoDocumentoInventario.porCodigo(tipo);
+
   bool get oficial => natureza == naturezaOficial;
 
+  /// Só o RELATÓRIO GERAL passa por aprovação institucional; JSON, TXT e caderno nunca são decididos.
+  bool get aprovavel => tipoDocumento?.aprovavel ?? false;
+
   /// Só um documento OFICIAL, REGISTRADO e com integridade confirmada pode ser decidido (o banco revalida tudo).
-  bool get decidivel => oficial && statusDocumento == 'REGISTRADO' && integridadeConfirmada;
+  /// Além disso, só o relatório geral é decidível: exportações (JSON/TXT) não têm aprovação institucional.
+  bool get decidivel => aprovavel && oficial && statusDocumento == 'REGISTRADO' && integridadeConfirmada;
 
   factory VersaoDocumental.fromJson(Map<String, dynamic> j) => VersaoDocumental(
+    tipo: '${j['tipo'] ?? 'RELATORIO_GERAL'}',
     documentoId: '${j['documento_id']}',
     revisao: (j['revisao'] as num).toInt(),
     statusDocumento: '${j['status_documento']}',

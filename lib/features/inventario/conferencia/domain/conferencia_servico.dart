@@ -6,6 +6,7 @@ import '../../domain/conferencia_remoto.dart';
 import '../../domain/inventario.dart';
 import '../../domain/inventario_repository.dart';
 import '../data/conferencia_store.dart';
+import 'captura_tombamento.dart';
 import 'conferencia_models.dart';
 
 /// Política de conservação da campanha exige avaliação (ou justificativa) e a
@@ -22,8 +23,29 @@ class PendenciasLocaisException extends AppException {
   final int quantidade;
 }
 
+/// A captura automática produziu um valor que não é um tombamento válido (letras, série, EAN...).
+class TombamentoInvalidoException extends AppException {
+  TombamentoInvalidoException(this.motivo) : super('Tombamento inválido: ${motivo.mensagem}');
+  final MotivoTombamentoInvalido motivo;
+}
+
+/// O mesmo bem já tem leitura nesta sessão: uma captura automática não cria outra. Nova conferência
+/// só por gesto explícito (`reconferencia: true` ou entrada manual confirmada).
+class LeituraDuplicadaException extends AppException {
+  LeituraDuplicadaException(this.existente)
+    : super('Este patrimônio já foi registrado nesta sessão (${existente.tombamento}).');
+  final LeituraLocal existente;
+}
+
+class _Retencao {
+  const _Retencao(this.codigo, this.mensagem);
+  final String codigo;
+  final String mensagem;
+}
+
 class ResultadoSincronizacao {
   const ResultadoSincronizacao({
+    this.retidas = 0,
     this.enviadas = 0,
     this.aceitas = 0,
     this.duplicadas = 0,
@@ -36,6 +58,9 @@ class ResultadoSincronizacao {
     this.mensagem,
   });
 
+  /// Leituras que a validação local RETEVE (tombamento inválido ou duplicada nesta sessão): não foram
+  /// enviadas e aguardam a decisão do usuário (revisar, enviar mesmo assim ou remover).
+  final int retidas;
   final int enviadas;
   final int aceitas;
   final int duplicadas;
@@ -215,6 +240,11 @@ class ConferenciaServico {
   // ----------------------------------------------------------------- leitura
   /// Registra a leitura LOCALMENTE (persistida antes de qualquer envio).
   /// Modo automático → `aguardandoEnvio`; reservado → `reservada`.
+  ///
+  /// [automatica] = veio da CÂMERA (código de barras/OCR): exige tombamento válido
+  /// ([validarTombamentoScanner]) e NÃO cria outra leitura do mesmo bem na sessão (a checagem e a
+  /// gravação são atômicas: duas chamadas simultâneas nunca gravam duas leituras). Uma nova
+  /// conferência intencional passa [reconferencia] = true (gesto explícito, auditado na leitura).
   Future<LeituraLocal> registrarLeitura({
     required String sessaoId,
     required String tombamento,
@@ -225,7 +255,11 @@ class ConferenciaServico {
     String? infoNome,
     String? infoGerencia,
     String? infoLocalizacao,
-  }) async {
+    bool automatica = false,
+    bool reconferencia = false,
+    String? verificacao,
+    String? origem,
+  }) => _exclusivo(() async {
     final s = await _exigirSessao(sessaoId);
     if (s.estado != EstadoSessaoLocal.ativa) {
       throw const AppException('A sessão está encerrada: não aceita novas leituras.');
@@ -234,6 +268,14 @@ class ConferenciaServico {
     if (t.isEmpty) throw const AppException('Informe o tombamento.');
     if (t.length > 100) throw const AppException('Tombamento longo demais.');
     _validarConservacao(s.politicaConservacao, estadoConservacao, justificativaConservacao);
+    if (automatica) {
+      final v = validarTombamentoScanner(t);
+      if (!v.valido) throw TombamentoInvalidoException(v.motivo!);
+      if (!reconferencia) {
+        final existente = _leituraDoMesmoBem(await _store.leituras(sessaoId), t);
+        if (existente != null) throw LeituraDuplicadaException(existente);
+      }
+    }
 
     final l = LeituraLocal(
       id: _novoId(), // UUID próprio de CADA conferência deliberada
@@ -253,10 +295,41 @@ class ConferenciaServico {
       infoNome: infoNome,
       infoGerencia: infoGerencia,
       infoLocalizacao: infoLocalizacao,
+      verificacao: verificacao,
+      reconferencia: reconferencia,
+      origem: origem,
     );
     await _store.salvarLeitura(l);
     _notificar();
     return l;
+  });
+
+  /// Serializa as gravações de leitura deste serviço (read-check-write atômico).
+  Future<void> _filaGravacao = Future.value();
+  Future<T> _exclusivo<T>(Future<T> Function() acao) {
+    final c = Completer<T>();
+    final anterior = _filaGravacao;
+    _filaGravacao = c.future.then<void>((_) {}, onError: (_) {});
+    anterior.then((_) async {
+      try {
+        c.complete(await acao());
+      } catch (e, st) {
+        c.completeError(e, st);
+      }
+    });
+    return c.future;
+  }
+
+  /// Leitura (não descartada) do MESMO bem — comparação pela chave do tombamento (zeros à esquerda
+  /// não distinguem bens). `null` se não houver.
+  LeituraLocal? _leituraDoMesmoBem(List<LeituraLocal> leituras, String tombamento, {String? exceto}) {
+    final chave = chaveDoTombamento(tombamento);
+    if (chave == null) return null;
+    for (final o in leituras) {
+      if (o.id == exceto || o.estado == EstadoLeitura.descartada) continue;
+      if (chaveDoTombamento(o.tombamento) == chave) return o;
+    }
+    return null;
   }
 
   String? _vazioNulo(String? s) => (s == null || s.trim().isEmpty) ? null : s.trim();
@@ -316,9 +389,10 @@ class ConferenciaServico {
       estadoConservacao: estadoConservacao,
       justificativaConservacao: justificativaConservacao,
       limparConservacao: limparConservacao,
-      // correção após rejeição: volta a ser reenviável
-      estado: l.estado == EstadoLeitura.requerAtencao ? EstadoLeitura.aguardandoEnvio : null,
-      limparErro: l.estado == EstadoLeitura.requerAtencao,
+      // correção após rejeição: volta a ser reenviável — mas uma leitura RETIDA para revisão só
+      // sai dessa condição por decisão explícita (confirmarEnvioRevisado), nunca por edição
+      estado: l.estado == EstadoLeitura.requerAtencao && !l.retidaParaRevisao ? EstadoLeitura.aguardandoEnvio : null,
+      limparErro: l.estado == EstadoLeitura.requerAtencao && !l.retidaParaRevisao,
     );
     await _store.salvarLeitura(novo);
     _notificar();
@@ -382,10 +456,29 @@ class ConferenciaServico {
       return forcar || l.proximaTentativaEm == null || !l.proximaTentativaEm!.isAfter(agora);
     }
 
-    final fila = todas.where(elegivel).toList();
+    // PORTÃO DE ENVIO: as mesmas regras do scanner valem para o que já está na fila (inclusive o
+    // que uma versão anterior do app gravou). Nada inválido/duplicado sai sem confirmação humana.
+    final retencoes = _retencoes(todas);
+    var retidas = 0;
+    final fila = <LeituraLocal>[];
+    for (final l in todas.where(elegivel)) {
+      final motivo = retencoes[l.id];
+      if (motivo == null) {
+        fila.add(l);
+        continue;
+      }
+      retidas++;
+      await _store.salvarLeitura(l.copyWith(
+        estado: EstadoLeitura.requerAtencao,
+        retidaMotivo: motivo.codigo,
+        ultimoErro: motivo.mensagem,
+        limparProxima: true,
+      ));
+    }
+    if (retidas > 0) _notificar();
     if (fila.isEmpty) {
       await _finalizarSeQuitada(sessaoId);
-      return const ResultadoSincronizacao();
+      return ResultadoSincronizacao(retidas: retidas);
     }
 
     var enviadas = 0, aceitas = 0, dup = 0, rej = 0, evid = 0;
@@ -447,22 +540,90 @@ class ConferenciaServico {
         // nada foi gravado: volta tudo e adia (dados locais preservados)
         await _reverter(emTransito, devolverTentativa: true, erro: 'Campanha suspensa: envio adiado.', adiarPor: const Duration(minutes: 5));
         await _store.salvarSessao(sessao.copyWith(statusCampanhaConhecido: InventarioStatus.suspenso));
-        return ResultadoSincronizacao(enviadas: enviadas, aceitas: aceitas, duplicadas: dup, rejeitadas: rej, evidenciasPosteriores: evid, campanhaSuspensa: true, mensagem: e.message);
+        return ResultadoSincronizacao(enviadas: enviadas, aceitas: aceitas, duplicadas: dup, rejeitadas: rej, evidenciasPosteriores: evid, retidas: retidas, campanhaSuspensa: true, mensagem: e.message);
       } on AcessoInsuficienteException catch (e) {
         await _reverter(emTransito, devolverTentativa: true, erro: e.message);
         await _store.salvarSessao(sessao.copyWith(bloqueioEnvio: e.message));
-        return ResultadoSincronizacao(enviadas: enviadas, aceitas: aceitas, duplicadas: dup, rejeitadas: rej, evidenciasPosteriores: evid, semPermissao: true, mensagem: e.message);
+        return ResultadoSincronizacao(enviadas: enviadas, aceitas: aceitas, duplicadas: dup, rejeitadas: rej, evidenciasPosteriores: evid, retidas: retidas, semPermissao: true, mensagem: e.message);
       } on AppException catch (e) {
         // rede/erro genérico: pode ter chegado (resposta perdida) → mantém a
         // tentativa contada e reenvia com o MESMO UUID
         await _reverter(emTransito, devolverTentativa: false, erro: e.message, adiarPor: null);
-        return ResultadoSincronizacao(enviadas: enviadas, aceitas: aceitas, duplicadas: dup, rejeitadas: rej, evidenciasPosteriores: evid, falhaRede: true, mensagem: e.message);
+        return ResultadoSincronizacao(enviadas: enviadas, aceitas: aceitas, duplicadas: dup, rejeitadas: rej, evidenciasPosteriores: evid, retidas: retidas, falhaRede: true, mensagem: e.message);
       }
     }
 
     await _finalizarSeQuitada(sessaoId);
-    return ResultadoSincronizacao(enviadas: enviadas, aceitas: aceitas, duplicadas: dup, rejeitadas: rej, evidenciasPosteriores: evid);
+    return ResultadoSincronizacao(enviadas: enviadas, aceitas: aceitas, duplicadas: dup, rejeitadas: rej, evidenciasPosteriores: evid, retidas: retidas);
   }
+
+  /// Leituras que o portão de envio deve RETER (id → motivo). Só olha o que ainda NÃO foi tentado
+  /// no servidor (`tentativas == 0`), veio da câmera (método ≠ MANUAL), não é uma reconferência
+  /// deliberada e não foi liberada por uma pessoa. Duplicata = outra leitura não descartada do
+  /// mesmo bem, MAIS ANTIGA (a primeira vale; as posteriores são retidas).
+  Map<String, _Retencao> _retencoes(List<LeituraLocal> todas) {
+    final vivas = todas.where((l) => l.estado != EstadoLeitura.descartada).toList()
+      ..sort((a, b) {
+        final c = a.lidoEm.compareTo(b.lidoEm);
+        return c != 0 ? c : a.id.compareTo(b.id);
+      });
+    final primeiraPorChave = <String, String>{}; // chave → id da leitura mais antiga
+    for (final l in vivas) {
+      final v = validarTombamentoScanner(l.tombamento);
+      final k = v.valido ? chaveDoTombamento(l.tombamento) : null;
+      if (k != null) primeiraPorChave.putIfAbsent(k, () => l.id);
+    }
+    final r = <String, _Retencao>{};
+    for (final l in vivas) {
+      // digitação manual é decisão humana e fica isenta; leitura de ORIGEM OCR segue as regras do scanner
+      if ((l.metodo == 'MANUAL' && l.origem != 'OCR') || l.revisaoConfirmada || l.tentativas > 0) continue;
+      if (l.estado != EstadoLeitura.reservada &&
+          l.estado != EstadoLeitura.aguardandoEnvio &&
+          l.estado != EstadoLeitura.requerAtencao) {
+        continue;
+      }
+      final v = validarTombamentoScanner(l.tombamento);
+      if (!v.valido) {
+        r[l.id] = _Retencao('TOMBAMENTO_INVALIDO', 'Retida para revisão: ${v.motivo!.mensagem}');
+        continue;
+      }
+      if (l.reconferencia) continue;
+      final k = chaveDoTombamento(l.tombamento);
+      if (k != null && primeiraPorChave[k] != l.id) {
+        r[l.id] = const _Retencao(
+          'DUPLICADA_NA_SESSAO',
+          'Retida para revisão: este patrimônio já tem outra leitura nesta sessão.',
+        );
+      }
+    }
+    return r;
+  }
+
+  /// Decisão HUMANA de enviar uma leitura retida mesmo assim (ex.: o bem foi mesmo reconferido).
+  /// Fica registrado na própria leitura (`revisaoConfirmada` + observação de auditoria).
+  Future<LeituraLocal> confirmarEnvioRevisado(String sessaoId, String leituraId) => _exclusivo(() async {
+    await _exigirSessao(sessaoId);
+    final l = (await _store.leituras(sessaoId)).where((x) => x.id == leituraId).firstOrNull;
+    if (l == null) throw const AppException('Leitura não encontrada.');
+    if (!l.retidaParaRevisao) throw const AppException('Esta leitura não está retida para revisão.');
+    final v = validarTombamentoScanner(l.tombamento);
+    if (!v.valido) {
+      // identificador inválido nunca é enviado como patrimônio; só dá para remover/corrigir
+      throw TombamentoInvalidoException(v.motivo!);
+    }
+    final nota = 'Envio confirmado manualmente após revisão (${l.retidaMotivo}).';
+    final obs = (l.observacao ?? '').trim();
+    final novo = l.copyWith(
+      estado: EstadoLeitura.aguardandoEnvio,
+      revisaoConfirmada: true,
+      observacao: obs.isEmpty ? nota : '$obs\n$nota',
+      limparErro: true,
+      limparProxima: true,
+    );
+    await _store.salvarLeitura(novo);
+    _notificar();
+    return novo;
+  });
 
   Future<void> _reverter(
     List<LeituraLocal> itens, {

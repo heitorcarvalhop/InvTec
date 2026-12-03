@@ -153,6 +153,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // Raiz do problema "conteúdo sob a barra de navegação do Android": fora das abas raiz o corpo
+  // do shell precisa respeitar o inset inferior (gestos ~24 dp, 3 botões ~48 dp).
+  for (final inset in [24.0, 48.0]) {
+    for (final rota in ['/configuracoes', '/setores', '/patrimonios/novo']) {
+      testWidgets('rota sem barra do app ($rota): corpo termina acima do inset do sistema (${inset.toInt()} dp)', (
+        tester,
+      ) async {
+        tester.view.padding = FakeViewPadding(bottom: inset);
+        tester.view.viewPadding = FakeViewPadding(bottom: inset);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+        await _pump(tester, largura: 360, android: true);
+        tester.element(find.byType(InvTecBottomNav)).go(rota);
+        await tester.pumpAndSettle();
+        expect(find.byType(InvTecBottomNav), findsNothing, reason: 'rota interna não tem barra do app');
+        final corpo = find.descendant(
+          of: find.byType(SafeArea).first,
+          matching: find.byType(Scrollable),
+        );
+        expect(corpo, findsWidgets);
+        expect(
+          tester.getRect(corpo.first).bottom,
+          lessThanOrEqualTo(780 - inset + 0.5),
+          reason: 'conteúdo rolável ficou sob a barra de navegação',
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   // Telas principais em 360 px com fonte do sistema ampliada (acessibilidade)
   // e teclado aberto: nenhuma deve estourar layout.
   for (final rota in [

@@ -14,7 +14,10 @@ import '../inventario_providers.dart';
 import 'campanha_textos.dart';
 import 'inventario_comuns.dart';
 
-/// Grade responsiva de cards (2 colunas no celular, 3 no tablet, 4 no desktop).
+/// Grade responsiva de cards: 2 colunas no celular, 1 coluna quando a largura é muito
+/// pequena ou o texto está bem ampliado (cards em linha, legíveis), 3 no tablet, 4 no
+/// desktop. No celular as linhas têm ALTURA IGUAL (o card mais alto da linha define a
+/// altura dos vizinhos): sem cards curtos ao lado de cards longos nem "buracos".
 class GradeCards extends StatelessWidget {
   const GradeCards({super.key, required this.children});
   final List<Widget> children;
@@ -22,8 +25,35 @@ class GradeCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, c) {
-      final cols = c.maxWidth < 600 ? 2 : (c.maxWidth < 1000 ? 3 : 4);
+      final escala = MediaQuery.textScalerOf(context).scale(1);
+      final celular = c.maxWidth < 600;
+      final cols = celular
+          ? ((c.maxWidth < 300 || (escala >= 1.3 && c.maxWidth < 430)) ? 1 : 2)
+          : (c.maxWidth < 1000 ? 3 : 4);
       const gap = AppSpacing.sm;
+      if (celular) {
+        // `Table` com células que PREENCHEM a altura: cada linha tem a altura do card mais
+        // alto (e, ao contrário de IntrinsicHeight, aceita cards com LayoutBuilder).
+        final linhas = <TableRow>[];
+        for (var i = 0; i < children.length; i += cols) {
+          linhas.add(
+            TableRow(
+              children: [
+                for (var j = 0; j < cols; j++)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      left: j > 0 ? gap / 2 : 0,
+                      right: j < cols - 1 ? gap / 2 : 0,
+                      bottom: (i + cols) < children.length ? gap : 0,
+                    ),
+                    child: (i + j) < children.length ? children[i + j] : const SizedBox.shrink(),
+                  ),
+              ],
+            ),
+          );
+        }
+        return Table(defaultVerticalAlignment: TableCellVerticalAlignment.fill, children: linhas);
+      }
       final w = (c.maxWidth - gap * (cols - 1)) / cols;
       return Wrap(
         spacing: gap,
@@ -44,12 +74,12 @@ class ResumoTab extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       children: [
-        const AvisoBox(
-          'Os números abaixo contam somente leituras já ENVIADAS e aceitas pelo servidor — leituras '
-          'reservadas ou ainda offline nos aparelhos não aparecem aqui. '
-          'As fotografias são anexadas às leituras na conferência (conforme a política da campanha) e o '
-          'relatório é gerado e registrado na aba "Documentos", depois da finalização. A aprovação '
-          'institucional definitiva do relatório ainda não está liberada: por ora, somente testes de integração.',
+        const AvisoExpansivel(
+          resumo: 'Os números contam somente leituras já ENVIADAS e aceitas pelo servidor; leituras reservadas '
+              'ou offline nos aparelhos não aparecem aqui. A aprovação institucional definitiva do relatório '
+              'ainda NÃO está liberada (somente testes de integração).',
+          detalhes: 'As fotografias são anexadas às leituras na conferência (conforme a política da campanha) e o '
+              'relatório é gerado e registrado na aba "Documentos", depois da finalização.',
         ),
         const SizedBox(height: AppSpacing.md),
         AsyncCorpo(

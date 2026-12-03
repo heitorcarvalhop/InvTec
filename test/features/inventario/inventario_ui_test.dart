@@ -52,6 +52,14 @@ class _FakeLocalizacoesUnidades implements LocalizacaoRepository {
   dynamic noSuchMethod(Invocation i) => throw UnimplementedError();
 }
 
+/// Cadastro de localizações indisponível: as telas devem seguir mostrando só o nome.
+class _LocalizacoesQueFalham implements LocalizacaoRepository {
+  @override
+  Future<List<Localizacao>> listarTodas({bool somenteAtivas = true}) async => throw const AppException('sem conexão');
+  @override
+  dynamic noSuchMethod(Invocation i) => throw UnimplementedError();
+}
+
 const _tamanhoDesktop = Size(1400, 2600);
 const _tamanhoCelular = Size(390, 844);
 
@@ -339,11 +347,96 @@ void main() {
       expect(find.text('SEMAD - UNIVERSITÁRIO · GELOG'), findsWidgets);
     });
 
+    group('pendentes: localizações homônimas nas linhas', () {
+      const progresso = [
+        ProgressoLocalizacao(localizacaoId: 'loc-getec', nome: 'SEMAD - UNIVERSITÁRIO', previstos: 30, encontrados: 0, comDivergencia: 0, pendentes: 30),
+        ProgressoLocalizacao(localizacaoId: 'loc-gelog', nome: 'SEMAD - UNIVERSITÁRIO', previstos: 30, encontrados: 0, comDivergencia: 0, pendentes: 30),
+      ];
+      PendenteItem pend(int n, {String? loc = 'loc-getec', String status = 'EM_USO', String nomeLoc = 'SEMAD - UNIVERSITÁRIO'}) => PendenteItem(
+        patrimonioId: 'p${n.toString().padLeft(3, '0')}', numeroPatrimonio: n.toString().padLeft(8, '0'), descricao: 'Bem $n', status: status,
+        localizacaoId: loc, localizacaoNome: nomeLoc,
+      );
+      final linhas = find.textContaining('Bem ', skipOffstage: false); // descrição em linha própria (o tombamento fica íntegro acima)
+
+      testWidgets('mesmo nome em gerências diferentes: cada linha mostra NOME · GERÊNCIA (pelo ID da localização)', (tester) async {
+        final repo = FakeInventarioRepository(
+          campanhas: [campanhaExemplo()], indicadoresDados: indicadoresExemplo(), progresso: progresso,
+          pendentes: [pend(1), pend(2, loc: 'loc-gelog')],
+        );
+        await _pump(tester, repo: repo, overridesExtra: [localizacaoRepositoryProvider.overrideWithValue(_FakeLocalizacoesUnidades())]);
+        await _aba(tester, 'Pendentes');
+        expect(find.text('SEMAD - UNIVERSITÁRIO · GETEC · Em uso'), findsOneWidget);
+        expect(find.text('SEMAD - UNIVERSITÁRIO · GELOG · Em uso'), findsOneWidget);
+      });
+
+      testWidgets('sem vínculo conhecido a gerência NÃO é inventada: só o nome', (tester) async {
+        final repo = FakeInventarioRepository(
+          campanhas: [campanhaExemplo()], indicadoresDados: indicadoresExemplo(), progresso: progresso,
+          pendentes: [pend(1, loc: null, nomeLoc: 'SALA SEM ID'), pend(2, loc: 'loc-que-nao-existe', nomeLoc: 'SALA DESCONHECIDA')],
+        );
+        await _pump(tester, repo: repo, overridesExtra: [localizacaoRepositoryProvider.overrideWithValue(_FakeLocalizacoesUnidades())]);
+        await _aba(tester, 'Pendentes');
+        expect(find.text('SALA SEM ID · Em uso'), findsOneWidget);
+        expect(find.text('SALA DESCONHECIDA · Em uso'), findsOneWidget);
+        expect(find.textContaining('null'), findsNothing);
+      });
+
+      testWidgets('falha ao carregar as gerências: a tela continua mostrando o nome, sem erro', (tester) async {
+        final repo = FakeInventarioRepository(
+          campanhas: [campanhaExemplo()], indicadoresDados: indicadoresExemplo(), progresso: progresso, pendentes: [pend(1)],
+        );
+        await _pump(tester, repo: repo, overridesExtra: [localizacaoRepositoryProvider.overrideWithValue(_LocalizacoesQueFalham())]);
+        await _aba(tester, 'Pendentes');
+        expect(find.text('SEMAD - UNIVERSITÁRIO · Em uso'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('filtros e paginação continuam funcionando com o rótulo (60 pendentes, 2 gerências)', (tester) async {
+        final repo = FakeInventarioRepository(
+          campanhas: [campanhaExemplo()], indicadoresDados: indicadoresExemplo(), progresso: progresso,
+          pendentes: [for (var n = 1; n <= 60; n++) pend(n, loc: n.isOdd ? 'loc-getec' : 'loc-gelog', status: n % 3 == 0 ? 'DISPONIVEL' : 'EM_USO')],
+        );
+        await _pump(tester, repo: repo, tamanho: const Size(1400, 7000), overridesExtra: [localizacaoRepositoryProvider.overrideWithValue(_FakeLocalizacoesUnidades())]);
+        await _aba(tester, 'Pendentes');
+
+        // paginação: 50 na primeira página, "Carregar mais" traz o restante
+        expect(linhas, findsNWidgets(50));
+        await tester.tap(find.text('Carregar mais'));
+        await tester.pumpAndSettle();
+        expect(linhas, findsNWidgets(60));
+        expect(find.text('Carregar mais'), findsNothing);
+        expect(find.textContaining('UNIVERSITÁRIO · GETEC · ', skipOffstage: false), findsNWidgets(30));
+        expect(find.textContaining('UNIVERSITÁRIO · GELOG · ', skipOffstage: false), findsNWidgets(30));
+
+        // filtro por localização (rótulo com a gerência no seletor) → só a gerência escolhida
+        await tester.tap(find.byKey(const Key('filtro-pend-loc')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('SEMAD - UNIVERSITÁRIO · GELOG').last);
+        await tester.pumpAndSettle();
+        expect(linhas, findsNWidgets(30));
+        expect(find.textContaining('UNIVERSITÁRIO · GETEC · ', skipOffstage: false), findsNothing);
+        expect(find.textContaining('UNIVERSITÁRIO · GELOG · ', skipOffstage: false), findsNWidgets(30));
+
+        // filtro por situação combinado
+        await tester.tap(find.byKey(const Key('filtro-pend-status')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Disponível').last);
+        await tester.pumpAndSettle();
+        expect(linhas, findsNWidgets(10)); // pares múltiplos de 3: 6,12,…,60
+        expect(find.textContaining('· GELOG · Disponível', skipOffstage: false), findsNWidgets(10));
+      });
+    });
+
     testWidgets('resumo: o aviso não diz mais que fotografias/relatórios estão indisponíveis', (tester) async {
       await _pump(tester);
       expect(find.textContaining('ainda não estão disponíveis'), findsNothing);
-      expect(find.textContaining('aba "Documentos"'), findsOneWidget);
+      // O alerta sobre a aprovação fica SEMPRE visível (no resumo do aviso)…
       expect(find.textContaining('aprovação institucional definitiva'), findsOneWidget);
+      // …e a explicação sobre fotos/relatório, nos detalhes expansíveis.
+      expect(find.textContaining('aba "Documentos"'), findsNothing);
+      await tester.tap(find.byKey(const Key('aviso-alternar')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('aba "Documentos"'), findsOneWidget);
     });
 
     testWidgets('divergências: GESTOR revisa; registro vai ao banco; CONSULTA não vê "Revisar"', (tester) async {
@@ -432,7 +525,8 @@ void main() {
           pendentes: const [PendenteItem(patrimonioId: 'p1', numeroPatrimonio: '00045872', descricao: 'Notebook Dell', status: 'EM_USO', localizacaoNome: 'SALA 1')]);
       await _pump(tester, repo: repo);
       await _aba(tester, 'Pendentes');
-      expect(find.textContaining('00045872 — Notebook Dell'), findsOneWidget);
+      expect(find.text('00045872'), findsOneWidget); // tombamento íntegro, em linha própria
+      expect(find.text('Notebook Dell'), findsOneWidget);
       expect(find.textContaining('SALA 1'), findsWidgets);
     });
   });
@@ -1525,6 +1619,62 @@ void main() {
         }
       });
     }
+  });
+
+  group('Detalhe da campanha — celular: cabeçalho colapsável, abas fixas e responsividade', () {
+    FakeInventarioRepository repoComDados() => FakeInventarioRepository(
+      campanhas: [campanhaExemplo(nome: 'Inventário Anual de Bens Permanentes da Gerência de Tecnologia da Informação 2026')],
+      indicadoresDados: indicadoresExemplo(),
+      leituras: [_leitura(1), _leitura(2, anulada: true)],
+      divergencias: [_div('d1'), _div('d2', status: 'CONFIRMADA')],
+      pendentes: const [
+        PendenteItem(patrimonioId: 'p1', numeroPatrimonio: '00045872', descricao: 'Notebook Dell', status: 'EM_USO', localizacaoNome: 'SEMAD - UNIVERSITÁRIO'),
+        PendenteItem(patrimonioId: 'p2', numeroPatrimonio: '00099999', descricao: 'Monitor', status: 'DISPONIVEL', localizacaoNome: 'SALA 2'),
+      ],
+    );
+
+    for (final (w, escala) in [(320.0, 1.5), (360.0, 1.3), (412.0, 1.0), (480.0, 1.3)]) {
+      testWidgets('todas as abas sem overflow — ${w.toInt()} dp, fonte ${escala}x', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = escala;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pump(tester, repo: repoComDados(), tamanho: Size(w, 800));
+        expect(tester.takeException(), isNull, reason: 'abertura');
+        for (final aba in ['Resumo', 'Acompanhamento', 'Divergências', 'Pendentes', 'Leituras', 'Equipe', 'Escopo', 'Bloqueios', 'Histórico', 'Documentos']) {
+          await _aba(tester, aba);
+          expect(tester.takeException(), isNull, reason: '$aba em ${w.toInt()} dp/${escala}x');
+        }
+      });
+    }
+
+    testWidgets('abas ficam fixas no topo ao rolar o conteúdo e têm alvo de toque ≥ 48 dp', (tester) async {
+      await _pump(tester, repo: repoComDados(), tamanho: _tamanhoCelular);
+      final abas = find.byType(TabBar);
+      expect(tester.getSize(abas).height, greaterThanOrEqualTo(48));
+      final topoInicial = tester.getRect(abas).top;
+      // Título completo da campanha visível (sem reticências) no cabeçalho expandido.
+      expect(find.textContaining('Inventário Anual de Bens Permanentes'), findsOneWidget);
+      await tester.drag(find.byKey(const Key('campanha-rolagem')), const Offset(0, -700));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // O cabeçalho rolou para fora; as abas permanecem acessíveis, coladas no topo.
+      expect(tester.getRect(abas).top, lessThan(topoInicial));
+      expect(tester.getRect(abas).top, lessThanOrEqualTo(8));
+      await _aba(tester, 'Pendentes');
+      expect(find.text('00045872'), findsWidgets, reason: 'trocar de aba com o cabeçalho recolhido continua funcionando');
+    });
+
+    testWidgets('Pendentes: tombamento íntegro (zeros) em uma linha e tela estreita', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, repo: repoComDados(), tamanho: const Size(320, 800));
+      await _aba(tester, 'Pendentes');
+      final t = find.text('00045872');
+      expect(t, findsWidgets);
+      final r = tester.getRect(t.first);
+      expect(r.left, greaterThanOrEqualTo(0));
+      expect(r.right, lessThanOrEqualTo(320));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('Persistência dos filtros das abas (por campanha e por aba)', () {

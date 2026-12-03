@@ -17,6 +17,48 @@ import '../fake_inventario_repository.dart';
 
 String _norm(String s) => s.replaceAll(RegExp(r'\s+'), ' ');
 
+/// Leitor CSV independente (BOM opcional, `;`, aspas com "" e quebras de linha dentro de campos, linhas terminadas em CRLF).
+List<List<String>> _celulasCsv(String csv) {
+  final t = csv.startsWith('\u{FEFF}') ? csv.substring(1) : csv;
+  final linhas = <List<String>>[];
+  var linha = <String>[];
+  final cel = StringBuffer();
+  var aspas = false;
+  for (var i = 0; i < t.length; i++) {
+    final c = t[i];
+    if (aspas) {
+      if (c == '"') {
+        if (i + 1 < t.length && t[i + 1] == '"') {
+          cel.write('"');
+          i++;
+        } else {
+          aspas = false;
+        }
+      } else {
+        cel.write(c);
+      }
+    } else if (c == '"') {
+      aspas = true;
+    } else if (c == ';') {
+      linha.add(cel.toString());
+      cel.clear();
+    } else if (c == '\r' && i + 1 < t.length && t[i + 1] == '\n') {
+      linha.add(cel.toString());
+      cel.clear();
+      linhas.add(linha);
+      linha = <String>[];
+      i++;
+    } else {
+      cel.write(c);
+    }
+  }
+  if (cel.isNotEmpty || linha.isNotEmpty) {
+    linha.add(cel.toString());
+    linhas.add(linha);
+  }
+  return linhas;
+}
+
 Map<String, dynamic> _cab({int previstos = 4, int sem = 2, int com = 1, int pend = 1, String hash = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789'}) => {
   'campanha': {
     'id': 'inv-1', 'nome': 'Inventário GETEC 2026', 'exercicio': 2026, 'identificacao': 'INV-2026-01', 'descricao': 'Inventário anual — ação ç',
@@ -265,6 +307,37 @@ void main() {
       final it = [{..._item(1, 'ENCONTRADO_SEM_DIVERGENCIA'), 'descricao': 'tela "trincada"; canto\nesquerdo'}];
       final csv = csvItens(_dados(itens: it));
       expect(csv, contains('"tela ""trincada""; canto\nesquerdo"'));
+    });
+
+    test('CSV: texto livre iniciado por = + - @ TAB ou CR é neutralizado (sem injeção de fórmula); identificadores seguem como ="…"', () {
+      const perigosos = ['=HYPERLINK("http://x.test","clique")', '+1+1', '-2+3', '@SUM(A1)', '\tx', '\rx'];
+      for (final p in perigosos) {
+        final it = [{..._item(1, 'ENCONTRADO_SEM_DIVERGENCIA'), 'descricao': p, 'observacao_leitura': p, 'posse_atual_nome': p, 'conferente_nome': p}];
+        final linhas = _celulasCsv(csvItens(_dados(itens: it)));
+        // toda célula de TEXTO LIVRE (colunas 1, 9, 17, 18) começa com apóstrofo e preserva o conteúdo original
+        for (final c in [1, 9, 17, 18]) {
+          expect(linhas[1][c], "'$p", reason: 'coluna $c com "${p.replaceAll('\n', '\\n')}"');
+        }
+        expect(linhas[1][0], '="00000001"'); // identificador (gerado pelo app) NÃO é alterado
+      }
+      // leituras, divergências e movimentações também
+      final d = _dados();
+      final ll = _celulasCsv(csvLeituras(DadosRelatorio(cabecalho: d.cabecalho, itens: d.itens, leituras: [{...d.leituras.first, 'observacao': '=1+1', 'usuario_nome': '@x'}], divergencias: d.divergencias, movimentacoes: d.movimentacoes, posse: d.posse, evidencias: d.evidencias, geradoEm: d.geradoEm)));
+      expect(ll[1], contains("'=1+1"));
+      expect(ll[1], contains("'@x"));
+      final dd = _celulasCsv(csvDivergencias(DadosRelatorio(cabecalho: d.cabecalho, itens: d.itens, leituras: d.leituras, divergencias: [{...d.divergencias.first, 'observacao_revisao': '-cmd', 'revisado_por_nome': '+x'}], movimentacoes: d.movimentacoes, posse: d.posse, evidencias: d.evidencias, geradoEm: d.geradoEm)));
+      expect(dd[1], contains("'-cmd"));
+      expect(dd[1], contains("'+x"));
+      final mm = _celulasCsv(csvMovimentacoes(DadosRelatorio(cabecalho: d.cabecalho, itens: d.itens, leituras: d.leituras, divergencias: d.divergencias, movimentacoes: [{...d.movimentacoes.first, 'motivo': '=cmd', 'observacao': '@y', 'destino_nome': '+z'}], posse: d.posse, evidencias: d.evidencias, geradoEm: d.geradoEm)));
+      expect(mm[1], contains("'=cmd"));
+      expect(mm[1], contains("'@y"));
+      expect(mm[1], contains("'+z"));
+      // nenhuma célula do CSV de itens "normal" fica iniciada por caractere de fórmula, exceto os identificadores ="…" do app
+      for (final linha in _celulasCsv(csvItens(_dados())).skip(1)) {
+        for (final c in linha) {
+          expect(c.isEmpty || !RegExp(r'^[=+\-@\t\r]').hasMatch(c) || c.startsWith('="'), isTrue, reason: c);
+        }
+      }
     });
 
     test('CSV de leituras/divergências/movimentações trazem SEI e marcação de exceção', () {

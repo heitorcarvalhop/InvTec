@@ -415,6 +415,45 @@ void main() {
       }
     });
 
+    test('versões documentais por TIPO: consulta com p_tipo e identifica o documento (JSON/TXT nunca são decidíveis)', () async {
+      for (final (tipo, ext, mime) in [
+        ('EXPORTACAO_DADOS', 'json', 'application/json'),
+        ('PACOTE_ANALISE', 'txt', 'text/plain'),
+        ('CADERNO_EVIDENCIAS', 'pdf', 'application/pdf'),
+        ('RELATORIO_GERAL', 'pdf', 'application/pdf'),
+      ]) {
+        requisicoes.clear();
+        repo = montar((r) async => json([
+          {'documento_id': 'd1', 'revisao': 3, 'status_documento': 'REGISTRADO', 'estado_aprovacao': 'PENDENTE_APROVACAO', 'versao_aprovada_vigente': false,
+            'integridade_confirmada': true, 'sha256': 'a' * 64, 'resultado_hash': 'b' * 64, 'registrado_em': '2026-12-04T10:00:00+00:00', 'natureza': 'OFICIAL_SERVIDOR', 'dossie_sha256': 'd' * 64},
+        ]));
+        final v = (await repo.versoesDocumentais('i', tipo: tipo)).single;
+        expect(corpo(requisicoes.single), {'p_inventario_id': 'i', 'p_tipo': tipo});
+        expect(v.tipo, tipo);
+        expect(v.tipoDocumento!.extensao, ext);
+        expect(v.tipoDocumento!.mime, mime);
+        expect(v.tipoDocumento!.nomeArquivo(3), endsWith('_rev3.$ext'));
+        // mesmo oficial, registrado e íntegro: só o relatório geral é decidível
+        expect(v.decidivel, tipo == 'RELATORIO_GERAL', reason: tipo);
+      }
+    });
+
+    test('baixarDocumento de JSON e TXT: confere o SHA-256 e preserva os bytes UTF-8 (acentos, zeros à esquerda)', () async {
+      for (final conteudo in [
+        utf8.encode('{"tombamento":"00045872","descrição":"Notebook ação ç ñ"}'),
+        utf8.encode('Pacote de análise\nTombamento 00045872 — Gerência de Tecnologia\n'),
+      ]) {
+        final sha = sha256.convert(conteudo).toString();
+        repo = montar((r) async {
+          if (r.url.path.endsWith('/rpc/inventario_documento_caminho')) {
+            return json({'bucket': 'inventario-documentos', 'path': 'inv/X/x.bin', 'sha256': sha, 'tamanho_bytes': conteudo.length});
+          }
+          return http.Response.bytes(conteudo, 200);
+        });
+        expect(await repo.baixarDocumento('d1'), conteudo);
+      }
+    });
+
     test('registrarDocumento: envia os BYTES à Edge Function (sem hash do cliente) e lê o hash do servidor', () async {
       repo = montar((r) async => json({'documento_id': 'd1', 'revisao': 1, 'sha256': 'f' * 64, 'confirmado': true, 'repetida': false, 'tamanho_bytes': 4}));
       final bytes = Uint8List.fromList([37, 80, 68, 70]);

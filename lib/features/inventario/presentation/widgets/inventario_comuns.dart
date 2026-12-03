@@ -7,6 +7,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/status_chip.dart';
+import '../../../../core/widgets/texto_atomico.dart';
 import '../../domain/inventario.dart';
 
 /// Texto amigável de qualquer erro de consulta.
@@ -129,6 +130,139 @@ class AvisoBox extends StatelessWidget {
           const SizedBox(width: AppSpacing.sm),
           Expanded(child: Text(texto, style: TextStyle(color: fg))),
         ],
+      ),
+    );
+  }
+}
+
+/// Aviso informativo com RESUMO sempre visível e detalhes expansíveis ("Ver detalhes"):
+/// poupa altura no celular sem esconder o essencial. Use só para texto de apoio —
+/// alertas críticos (leituras não sincronizadas, evidência não oficial, operação
+/// irreversível, erro) continuam em [AvisoBox], sempre completos.
+class AvisoExpansivel extends StatefulWidget {
+  const AvisoExpansivel({super.key, required this.resumo, required this.detalhes, this.icone = Icons.info_outline, this.kind = AppStatusKind.info});
+  final String resumo;
+  final String detalhes;
+  final IconData icone;
+  final AppStatusKind kind;
+
+  @override
+  State<AvisoExpansivel> createState() => _AvisoExpansivelState();
+}
+
+class _AvisoExpansivelState extends State<AvisoExpansivel> {
+  bool _aberto = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = Theme.of(context).statusColors;
+    final (bg, fg) = switch (widget.kind) {
+      AppStatusKind.warning => (cores.warningBackground, cores.warningForeground),
+      AppStatusKind.error => (cores.errorBackground, cores.errorForeground),
+      _ => (cores.infoBackground, cores.infoForeground),
+    };
+    return Container(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.smd, AppSpacing.smd, AppSpacing.smd, AppSpacing.xs),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(widget.icone, size: 18, color: fg),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text(widget.resumo, style: TextStyle(color: fg))),
+            ],
+          ),
+          if (_aberto)
+            Padding(
+              padding: const EdgeInsets.only(left: 26, top: AppSpacing.sm),
+              child: Text(widget.detalhes, key: const Key('aviso-detalhes'), style: TextStyle(color: fg)),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const Key('aviso-alternar'),
+              style: TextButton.styleFrom(
+                foregroundColor: fg,
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.only(left: 26, right: AppSpacing.sm),
+              ),
+              onPressed: () => setState(() => _aberto = !_aberto),
+              child: Text(_aberto ? 'Ocultar detalhes' : 'Ver detalhes'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cartão de um registro de lista (leitura, pendente, divergência...): identificador
+/// íntegro em linha própria + situação, data/hora em linha própria, detalhes e ações.
+/// Em largura estreita (ou fonte ampliada) a situação desce para sua própria linha em
+/// vez de disputar espaço com o identificador — nunca quebra números no meio.
+class CartaoRegistro extends StatelessWidget {
+  const CartaoRegistro({
+    super.key,
+    required this.titulo,
+    this.situacao,
+    this.dataHora,
+    this.detalhes = const [],
+    this.acoes = const [],
+  });
+
+  /// Tombamento/identificador (renderizado em uma linha só, reduzindo a fonte se preciso).
+  final String titulo;
+  final Widget? situacao;
+  final String? dataHora;
+
+  /// Linhas de apoio; cada uma pode quebrar entre palavras, mas nunca o identificador acima.
+  final List<String> detalhes;
+
+  /// Botões de ação (alvo de toque de 48 dp), alinhados à direita.
+  final List<Widget> acoes;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.smd, AppSpacing.smd, AppSpacing.smd, AppSpacing.sm),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final escala = MediaQuery.textScalerOf(context).scale(1);
+            final empilhar = box.maxWidth < 260 || (escala >= 1.3 && box.maxWidth < 340);
+            final id = TextoAtomico(
+              titulo,
+              style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              semanticsLabel: 'Tombamento $titulo',
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (situacao == null)
+                  id
+                else if (empilhar) ...[
+                  id,
+                  const SizedBox(height: AppSpacing.xs),
+                  Align(alignment: Alignment.centerLeft, child: situacao),
+                ] else
+                  Row(children: [Expanded(child: id), const SizedBox(width: AppSpacing.sm), Flexible(flex: 0, child: situacao!)]),
+                if (dataHora != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  TextoAtomico(dataHora!, style: AppTypography.auxiliary(context)),
+                ],
+                for (final d in detalhes)
+                  Padding(padding: const EdgeInsets.only(top: 2), child: Text(d, style: tema.textTheme.bodyMedium)),
+                if (acoes.isNotEmpty)
+                  Align(alignment: Alignment.centerRight, child: Wrap(spacing: AppSpacing.xs, children: acoes)),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

@@ -464,6 +464,7 @@ class PendenteItem {
     this.marca,
     this.modelo,
     required this.status,
+    this.localizacaoId,
     this.localizacaoNome,
     this.responsavelAtual,
     this.posseAtualNome,
@@ -475,6 +476,9 @@ class PendenteItem {
   final String? marca;
   final String? modelo;
   final String status;
+
+  /// Localização da fotografia inicial: a gerência é resolvida POR ESTE ID (nunca pelo nome, que pode se repetir).
+  final String? localizacaoId;
   final String? localizacaoNome;
   final String? responsavelAtual;
   final String? posseAtualNome;
@@ -487,6 +491,7 @@ class PendenteItem {
     marca: _sn(j['marca']),
     modelo: _sn(j['modelo']),
     status: _s(j['status']),
+    localizacaoId: _sn(j['localizacao_id']),
     localizacaoNome: _sn(j['localizacao_nome']),
     responsavelAtual: _sn(j['responsavel_atual']),
     posseAtualNome: _sn(j['posse_atual_nome']),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/responsive/breakpoints.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/status_chip.dart';
 import '../../data/inventario_repository_supabase.dart';
@@ -19,20 +20,23 @@ Widget _dropdown<T>({
   required ValueChanged<T?> onChanged,
   String todos = 'Todos',
   Key? key,
-}) => SizedBox(
-  width: 240,
-  child: DropdownButtonFormField<T?>(
-    key: key,
-    // Valor restaurado de um filtro já aplicado: se as opções ainda não
-    // carregaram, evita o assert do Dropdown (valor sem item correspondente).
-    initialValue: opcoes.containsKey(valor) ? valor : null,
-    isExpanded: true,
-    decoration: InputDecoration(labelText: rotulo, isDense: true),
-    items: [
-      DropdownMenuItem<T?>(value: null, child: Text(todos)),
-      for (final e in opcoes.entries) DropdownMenuItem<T?>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
-    ],
-    onChanged: onChanged,
+}) => Builder(
+  // Celular: filtro em largura total (alvo de toque confortável, rótulo legível); telas largas: 240.
+  builder: (context) => SizedBox(
+    width: context.screenSize == ScreenSize.mobile ? double.infinity : 240,
+    child: DropdownButtonFormField<T?>(
+      key: key,
+      // Valor restaurado de um filtro já aplicado: se as opções ainda não
+      // carregaram, evita o assert do Dropdown (valor sem item correspondente).
+      initialValue: opcoes.containsKey(valor) ? valor : null,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: rotulo, isDense: true),
+      items: [
+        DropdownMenuItem<T?>(value: null, child: Text(todos)),
+        for (final e in opcoes.entries) DropdownMenuItem<T?>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+      ],
+      onChanged: onChanged,
+    ),
   ),
 );
 
@@ -61,7 +65,7 @@ class _CampoBuscaState extends State<_CampoBusca> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 240,
+    width: context.screenSize == ScreenSize.mobile ? double.infinity : 240,
     child: TextField(
       controller: _controller,
       textInputAction: TextInputAction.search,
@@ -147,33 +151,39 @@ class _DivergenciasTabState extends ConsumerState<DivergenciasTab> {
             cursorCriadoEm: u?.criadoEmCursor,
             cursorId: u?.id,
           ),
-          itemBuilder: (context, d) => Card(
-            child: ListTile(
-              key: Key('div-${d.id}'),
-              title: Text(tiposDivergencia[d.tipo] ?? d.tipo),
-              subtitle: Text([
-                if (d.tombamentoLido != null) 'Tombamento: ${d.tombamentoLido}',
-                if (d.leituraAnulada) 'Leitura anulada',
-                if (d.revisadaEm != null) 'Revisada em ${formatarDataHora(d.revisadaEm)}',
-              ].join(' · ')),
-              trailing: Wrap(spacing: AppSpacing.sm, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                StatusChip(
-                  label: statusDivergencia[d.status] ?? d.status,
-                  kind: switch (d.status) {
-                    'PENDENTE' => AppStatusKind.warning,
-                    'ENCAMINHADA' => AppStatusKind.info,
-                    'CONFIRMADA' => AppStatusKind.error,
-                    _ => AppStatusKind.neutral,
-                  },
-                ),
-                if (podeRevisar && !d.leituraAnulada)
-                  TextButton(
-                    key: Key('revisar-${d.id}'),
-                    onPressed: () => _revisar(d),
-                    child: const Text('Revisar'),
-                  ),
-              ]),
+          // Tombamento (íntegro, em linha própria) + situação; tipo, anulação e revisão como apoio.
+          itemBuilder: (context, d) => CartaoRegistro(
+            key: Key('div-${d.id}'),
+            titulo: d.tombamentoLido ?? (tiposDivergencia[d.tipo] ?? d.tipo),
+            situacao: StatusChip(
+              label: statusDivergencia[d.status] ?? d.status,
+              kind: switch (d.status) {
+                'PENDENTE' => AppStatusKind.warning,
+                'ENCAMINHADA' => AppStatusKind.info,
+                'CONFIRMADA' => AppStatusKind.error,
+                _ => AppStatusKind.neutral,
+              },
+              icon: switch (d.status) {
+                'PENDENTE' => Icons.hourglass_empty,
+                'ENCAMINHADA' => Icons.forward_to_inbox_outlined,
+                'CONFIRMADA' => Icons.gavel_outlined,
+                _ => Icons.remove_circle_outline,
+              },
             ),
+            detalhes: [
+              if (d.tombamentoLido != null) tiposDivergencia[d.tipo] ?? d.tipo,
+              if (d.leituraAnulada) 'Leitura anulada',
+              if (d.revisadaEm != null) 'Revisada em ${formatarDataHora(d.revisadaEm)}',
+            ],
+            acoes: [
+              if (podeRevisar && !d.leituraAnulada)
+                TextButton(
+                  key: Key('revisar-${d.id}'),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: () => _revisar(d),
+                  child: const Text('Revisar'),
+                ),
+            ],
           ),
         ),
       ],
@@ -292,15 +302,18 @@ class _PendentesTabState extends ConsumerState<PendentesTab> {
             cursorNumero: u?.numeroPatrimonio ?? '',
             cursorPatrimonioId: u?.patrimonioId,
           ),
-          itemBuilder: (context, p) => Card(
-            child: ListTile(
-              title: Text('${p.numeroPatrimonio ?? 'Sem tombamento'} — ${p.descricao ?? p.tipoNome ?? ''}'),
-              subtitle: Text([
-                if (p.localizacaoNome != null) p.localizacaoNome!,
+          itemBuilder: (context, p) => CartaoRegistro(
+            // Tombamento íntegro em linha própria; descrição e localização embaixo (podem quebrar entre palavras).
+            titulo: p.numeroPatrimonio ?? 'Sem tombamento',
+            detalhes: [
+              if ((p.descricao ?? p.tipoNome ?? '').isNotEmpty) p.descricao ?? p.tipoNome!,
+              [
+                // "NOME · GERÊNCIA": gerência resolvida pelo ID da localização; sem vínculo conhecido, só o nome.
+                if (p.localizacaoNome != null) rotuloLocalizacao(p.localizacaoNome!, p.localizacaoId == null ? null : unidades[p.localizacaoId]),
                 statusPatrimonioRotulos[p.status] ?? p.status,
                 if (p.posseAtualNome != null) 'Posse: ${p.posseAtualNome}',
-              ].join(' · ')),
-            ),
+              ].join(' · '),
+            ],
           ),
         ),
       ],
@@ -367,20 +380,18 @@ class _LeiturasTabState extends ConsumerState<LeiturasTab> {
             cursorRecebidoEm: u?.recebidoEmCursor,
             cursorId: u?.id,
           ),
-          itemBuilder: (context, l) => Card(
-            child: ListTile(
-              title: Text(l.tombamentoLido),
-              subtitle: Text([
-                resultadosLeitura[l.resultado] ?? l.resultado,
-                'Lida em ${formatarDataHora(l.lidoEm)}',
-                if (l.versaoEscopoDispositivo != null && l.versaoEscopoDispositivo! < l.versaoEscopoRecebimento)
-                  'escopo defasado (v${l.versaoEscopoDispositivo} → v${l.versaoEscopoRecebimento})',
-                if (l.anulada) 'ANULADA',
-              ].join(' · ')),
-              trailing: l.evidenciaPosterior
-                  ? const StatusChip(label: 'Evidência posterior', kind: AppStatusKind.neutral)
-                  : const StatusChip(label: 'Contabilizável', kind: AppStatusKind.success),
-            ),
+          itemBuilder: (context, l) => CartaoRegistro(
+            titulo: l.tombamentoLido,
+            situacao: l.evidenciaPosterior
+                ? const StatusChip(label: 'Evidência posterior', kind: AppStatusKind.neutral, icon: Icons.history_toggle_off)
+                : const StatusChip(label: 'Contabilizável', kind: AppStatusKind.success, icon: Icons.check_circle_outline),
+            dataHora: 'Lida em ${formatarDataHora(l.lidoEm)}',
+            detalhes: [
+              resultadosLeitura[l.resultado] ?? l.resultado,
+              if (l.versaoEscopoDispositivo != null && l.versaoEscopoDispositivo! < l.versaoEscopoRecebimento)
+                'Escopo defasado (v${l.versaoEscopoDispositivo} → v${l.versaoEscopoRecebimento})',
+              if (l.anulada) 'ANULADA',
+            ],
           ),
         ),
       ],

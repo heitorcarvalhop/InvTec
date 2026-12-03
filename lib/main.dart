@@ -5,9 +5,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app.dart';
 import 'core/config/env_config.dart';
+import 'core/diagnostico/desempenho.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Desempenho.iniciar(); // só faz algo com --dart-define=PERF_LOG=true
 
   // Quando o ambiente foi selecionado via `--dart-define-from-file` (ver
   // `EnvConfig.usaDartDefine`), `.env` nunca é lido, nem para preencher

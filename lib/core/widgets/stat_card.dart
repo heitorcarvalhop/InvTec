@@ -6,6 +6,7 @@ import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import 'status_chip.dart';
+import 'texto_atomico.dart';
 
 /// Card de métrica (ícone + valor + descrição) usado no Dashboard. [kind]
 /// tinge só o pequeno badge do ícone com uma cor contextual discreta
@@ -75,6 +76,61 @@ class InvTecStatCard extends StatelessWidget {
     final mobile = context.screenSize == ScreenSize.mobile;
     final iconBoxSize = mobile ? 24.0 : 36.0;
     final iconSize = mobile ? 13.0 : 18.0;
+
+    // Celular: composição própria. Ícone e número lado a lado (o número em linha única,
+    // reduzindo a fonte só se faltar largura) e o rótulo logo abaixo, em letra normal
+    // (sem o espaçamento largo do "eyebrow", que quebrava rótulos longos em 4-5 linhas) e
+    // legível. Cards largos (coluna única) ganham a forma de linha: ícone | rótulo | número.
+    if (mobile) {
+      final tema = Theme.of(context);
+      final numero = TextoAtomico(
+        '$value',
+        style: tema.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+        alignment: AlignmentDirectional.centerStart,
+      );
+      final caixaIcone = Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(color: tintBackground, borderRadius: BorderRadius.circular(AppRadius.sm)),
+        alignment: Alignment.center,
+        child: Icon(icon, size: 18, color: tintForeground),
+      );
+      final rotulo = Text(label, style: tema.textTheme.bodyMedium?.copyWith(color: tema.colorScheme.onSurfaceVariant), maxLines: 3, overflow: TextOverflow.ellipsis);
+      final conteudoMobile = LayoutBuilder(
+        builder: (context, box) {
+          final largo = box.maxWidth >= 260;
+          return Padding(
+            padding: const EdgeInsets.all(AppSpacing.smd),
+            child: Semantics(
+              container: true,
+              label: '$label: $value',
+              excludeSemantics: true,
+              child: largo
+                  ? Row(children: [
+                      caixaIcone,
+                      const SizedBox(width: AppSpacing.smd),
+                      Expanded(child: rotulo),
+                      const SizedBox(width: AppSpacing.sm),
+                      ConstrainedBox(constraints: const BoxConstraints(maxWidth: 110), child: TextoAtomico('$value', style: tema.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700), alignment: AlignmentDirectional.centerEnd)),
+                    ])
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [caixaIcone, const SizedBox(width: AppSpacing.sm), Expanded(child: numero)]),
+                        const SizedBox(height: AppSpacing.sm),
+                        rotulo,
+                      ],
+                    ),
+            ),
+          );
+        },
+      );
+      return Card(
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: onTap == null ? conteudoMobile : InkWell(onTap: onTap, child: conteudoMobile),
+      );
+    }
 
     final conteudo = Padding(
       padding: EdgeInsets.all(mobile ? AppSpacing.sm : AppSpacing.md),
