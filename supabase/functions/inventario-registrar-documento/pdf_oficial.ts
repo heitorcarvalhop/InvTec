@@ -15,7 +15,7 @@
 //
 // Layout simples de propósito: serve à fidelidade (texto = banco), não à estética do relatório do aplicativo.
 
-import { FONTE_ROBOTO_B64 } from "./fonte_roboto.ts";
+import { FONTE_ROBOTO_DEFLATE_B64, FONTE_ROBOTO_SHA256 } from "./fonte_roboto.ts";
 import { type FonteTtf, lerFonteTtf } from "./ttf.ts";
 
 export const GERADOR_VERSAO = "pdf-oficial-v2";
@@ -26,15 +26,26 @@ const LINHAS_POR_PAGINA = 88;
 const RECUO = "    ";
 
 let fonteCache: FonteTtf | null = null;
+/** Reconstrói a fonte (subset em deflate+base64), CONFERE o SHA-256 do TTF e a guarda em cache. Falha fechada se divergir. */
+export async function prepararFonte(): Promise<FonteTtf> {
+  if (fonteCache) return fonteCache;
+  if (typeof DecompressionStream === "undefined") throw new Error("DecompressionStream indisponível neste runtime.");
+  const bin = atob(FONTE_ROBOTO_DEFLATE_B64);
+  const z = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) z[i] = bin.charCodeAt(i);
+  const rs = new ReadableStream({ start(c) { c.enqueue(z); c.close(); } }).pipeThrough(new DecompressionStream("deflate"));
+  const b = new Uint8Array(await new Response(rs).arrayBuffer());
+  const h = await crypto.subtle.digest("SHA-256", b);
+  const hex = Array.from(new Uint8Array(h)).map((x) => x.toString(16).padStart(2, "0")).join("");
+  if (hex !== FONTE_ROBOTO_SHA256) throw new Error("Fonte embutida corrompida (SHA-256 diverge do esperado).");
+  const f = lerFonteTtf(b);
+  if ((f.fsType & 0x0002) !== 0) throw new Error("A fonte não permite embutir."); // fsType 2 = restrita
+  fonteCache = f;
+  return f;
+}
+
 export function fonteOficial(): FonteTtf {
-  if (!fonteCache) {
-    const bin = atob(FONTE_ROBOTO_B64);
-    const b = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-    const f = lerFonteTtf(b);
-    if ((f.fsType & 0x0002) !== 0) throw new Error("A fonte não permite embutir."); // fsType 2 = restrita
-    fonteCache = f;
-  }
+  if (!fonteCache) throw new Error("Fonte não preparada: chame prepararFonte() antes.");
   return fonteCache;
 }
 
@@ -79,6 +90,7 @@ class Saida {
 const HEX = ascii("0123456789ABCDEF");
 
 export async function renderizarPdf(texto: string, meta: MetaPdf): Promise<ResultadoPdf> {
+  await prepararFonte();
   const fonte = fonteOficial();
   const upm = fonte.unidadesPorEm;
   const limite = Math.floor((LARGURA_UTIL * upm) / FONTE);

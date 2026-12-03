@@ -34,7 +34,7 @@ const verificaOpenSsl = (k, m, s) => { try { return crypto.verify('sha256', m, {
     const k = chaves[i % 3]; const m = rnd(rint(300)); const s = assina(k, m);
     const casos = [['valida', m, s]];
     const flip = Buffer.from(s); flip[rint(256)] ^= 1 << rint(8); casos.push(['bit', m, flip]);
-    const byte = Buffer.from(s); byte[rint(256)] = rint(256); casos.push(['byte', m, byte]);
+    const byte = Buffer.from(s); const pos = rint(256); byte[pos] ^= 1 + rint(255); casos.push(['byte', m, byte]); // XOR com 1..255: o byte sempre muda
     casos.push(['trunc', m, s.subarray(0, 1 + rint(255))]);
     casos.push(['ext', m, Buffer.concat([s, rnd(1 + rint(4))])]);
     casos.push(['zero-esq', m, Buffer.concat([Buffer.from([0]), s])]);

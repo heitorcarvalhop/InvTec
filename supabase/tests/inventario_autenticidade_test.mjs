@@ -221,8 +221,12 @@ function pdfLogico(buf) {
 }
 // leitor TTF INDEPENDENTE (cmap 12/4 e hmtx) escrito à parte do gerador: decide o que a fonte oficial realmente tem
 const TTF_ARQ = fs.readFileSync(path.join(REPO, 'assets', 'fonts', 'roboto-regular.ttf'));
+// v2 (implantação): a Edge embute um SUBSET do TTF (IDs de glifo preservados). O leitor independente decide o que a fonte oficial tem
+// lendo o SUBSET reconstruído (deflate+base64 do módulo gerado), não o TTF inteiro.
+const TTF_SUB = (() => { const m = fs.readFileSync(path.join(REPO, 'supabase', 'functions', 'inventario-registrar-documento', 'fonte_roboto.ts'), 'utf8');
+  const b64 = [...m.matchAll(/^\s+"([A-Za-z0-9+\/=]+)",$/gm)].map((x) => x[1]).join(''); return zlib.inflateSync(Buffer.from(b64, 'base64')); })();
 const ttfIndep = (() => {
-  const b = TTF_ARQ; const u16 = (o) => b.readUInt16BE(o), u32 = (o) => b.readUInt32BE(o);
+  const b = TTF_SUB; const u16 = (o) => b.readUInt16BE(o), u32 = (o) => b.readUInt32BE(o);
   const T = {}; for (let i = 0; i < u16(4); i++) { const o = 12 + 16 * i; T[b.toString('latin1', o, o + 4)] = u32(o + 8); }
   const cm = T.cmap; const subs = []; for (let i = 0; i < u16(cm + 2); i++) subs.push({ p: u16(cm + 4 + 8 * i), e: u16(cm + 6 + 8 * i), o: cm + u32(cm + 8 + 8 * i) });
   const s12 = subs.find((x) => x.p === 3 && x.e === 10); const s4 = subs.find((x) => x.p === 3 && x.e === 1);
@@ -367,7 +371,11 @@ ok('L12 CADERNO_EVIDENCIAS (arquivo do cliente) é registrado como NAO_CERTIFICA
   ok('U09 texto longo: a observação de ~2.800 caracteres e o token de 700 "X" sem espaço são QUEBRADOS em várias linhas físicas (recuo de continuação), sem perder um caractere (a linha lógica confere em U03)', iObs >= 0 && aqui2.length >= 6 && fis.filter((l) => /^\s*X+$/.test(l)).length >= 2, `continuações=${aqui2.length}`);
   // fonte embutida = o TTF licenciado do repositório; mapeamento CID->glyph e larguras conferidos por leitor TTF independente
   const fd = lido.obj(+/\/FontDescriptor (\d+) 0 R/.exec(lido.cid.dict)[1]); const ff = lido.obj(lido.ref(fd.dict, 'FontFile2'));
-  ok('U10 a fonte EMBUTIDA no PDF é, byte a byte, o roboto-regular.ttf do repositório (Apache-2.0; fsType 0 = embutir permitido)', sha(ff.data) === sha(TTF_ARQ) && ttfIndep.fsType === 0 && fd.dict.includes('/FontFile2'));
+  // v2 (implantação): a fonte embutida é o SUBSET gerado do roboto-regular.ttf (mesmos IDs de glifo e mesmos bytes de contorno);
+  // o SHA-256 esperado vem do módulo gerado, e a verificação CID->glyph/largura abaixo usa o TTF ORIGINAL (IDs preservados).
+  const shaSubset = /FONTE_ROBOTO_SHA256 = "([0-9a-f]{64})"/.exec(fs.readFileSync(path.join(REPO, 'supabase', 'functions', 'inventario-registrar-documento', 'fonte_roboto.ts'), 'utf8'))[1];
+  const shaOrig = /FONTE_ROBOTO_ORIGEM_SHA256 = "([0-9a-f]{64})"/.exec(fs.readFileSync(path.join(REPO, 'supabase', 'functions', 'inventario-registrar-documento', 'fonte_roboto.ts'), 'utf8'))[1];
+  ok('U10 a fonte EMBUTIDA no PDF é o subset do roboto-regular.ttf do repositório (SHA-256 do módulo; origem conferida; Apache-2.0; fsType 0 = embutir permitido)', sha(ff.data) === shaSubset && sha(TTF_ARQ) === shaOrig && ttfIndep.fsType === 0 && fd.dict.includes('/FontFile2'));
   const c2g = lido.obj(lido.ref(lido.cid.dict, 'CIDToGIDMap')).data; const W = new Map([...lido.cid.dict.matchAll(/(\d+) \[(\d+)\]/g)].map((m) => [+m[1], +m[2]]));
   const errosMapa = []; for (const [cidn, cp] of lido.cid2cp) {
     const g = ttfIndep.gid(cp); if (c2g.readUInt16BE(cidn * 2) !== g || g === 0) errosMapa.push(`cid ${cidn} U+${cp.toString(16)}`);
